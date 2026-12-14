@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+Serveur local + proxy API SNCF pour la PWA TER Bandol <-> Marseille.
+Usage:
+  SNCF_API_TOKEN=votre_cle python server.py
+ou placez SNCF_API_TOKEN=... dans un fichier .env à côté de server.py,
+ou saisissez votre clé directement dans les Réglages de la PWA.
+"""
+
+import base64
+import json
+import mimetypes
+import os
+import sys
+import urllib.error
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import gtfs_service
+
+ROOT_DIR = Path(__file__).resolve().parent
+SNCF_BASE_URL = os.environ.get("SNCF_BASE_URL", "https://api.sncf.com/v1/coverage/sncf")
+NAVITIA_FALLBACK_URL = "https://api.navitia.io/v1/coverage/sncf"
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("image/svg+xml", ".svg")
+
+
+def load_env_token() -> str:
+    env_token = os.environ.get("SNCF_API_TOKEN", "").strip()
+    if env_token:
+        return env_token
+    env_file = ROOT_DIR / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            if key.strip() == "SNCF_API_TOKEN":
+                return val.strip().strip('"').strip("'")
+    return ""
+
+
+class PwaProxyHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT_DIR), **kwargs)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path.startswith("/api/sncf/"):
+            self.handle_sncf_proxy(parsed)
+            return
+        super().do_GET()
+
+    def handle_sncf_proxy(self, parsed):
+        token = self.headers.get("X-Sncf-Token", "").strip() or load_env_token()
+        subpath = parsed.path[len("/api/sncf/"):].lstrip("/")
+        if not token:
+            # Mode sans clé API : utilisation directe des flux officiels Open Data SNCF (GTFS + GTFS-RT)
+            if subpath == "stations":
+                qs = parse_qs(parsed.query)
+                q = qs.get("q", [""])[0]
+                limit = int(qs.get("limit", ["25"])[0])
+                lat_s = qs.get("lat", [""])[0]
+                lon_s = qs.get("lon", [""])[0]
+                try:
+                    if lat_s and lon_s:
+                        result = gtfs_service.nearest_stations(float(lat_s), float(lon_s), limit)
+                    else:
+                        result = gtfs_service.search_stations(q, limit)
+                    self.send_json(200, {"stations": result})
+                except Exception as exc:
+                    self.send_json(500, {"error": str(exc)})
+                return
+            if subpath == "journeys":
+                qs = parse_qs(parsed.query)
+                from_id = qs.get("from", ["stop_area:SNCF:87755223"])[0]
+                to_id = qs.get("to", ["stop_area:SNCF:87751008"])[0]
+                dt_str = qs.get("datetime", [""])[0]
+                count = int(qs.get("count", ["12"])[0])
+                try:
+                    payload = gtfs_service.get_journeys(from_id, to_id, dt_str, count)
+                    self.send_json(200, payload)
+                except Exception as exc:
+                    self.send_json(200, {"demo": True, "message": f"Fallback démo ({exc})"})
+                return
+            self.send_json(200, {"demo": True, "message": "Endpoint non supporté sans clé."})
+            return
+
+        if not subpath:
+            self.send_json(400, {"error": "Endpoint SNCF manquant"})
+            return
+
+        target_url = f"{SNCF_BASE_URL}/{subpath}"
+        if parsed.query:
+            target_url = f"{target_url}?{parsed.query}"
+
+        auth_raw = f"{token}:".encode("utf-8")
+        auth_b64 = base64.b64encode(auth_raw).decode("ascii")
+
+        def fetch_upstream(url: str):
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "Authorization": f"Basic {auth_b64}",
+                    "Accept": "application/json",
+                    "User-Agent": "TER-Bandol-Marseille-PWA/1.0",
+                },
+            )
+            return urllib.request.urlopen(req, timeout=12)
+
+        try:
+            try:
+                resp_ctx = fetch_upstream(target_url)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 401 and SNCF_BASE_URL != NAVITIA_FALLBACK_URL:
+                    fallback_url = f"{NAVITIA_FALLBACK_URL}/{subpath}"
+                    if parsed.query:
+                        fallback_url = f"{fallback_url}?{parsed.query}"
+                    resp_ctx = fetch_upstream(fallback_url)
+                else:
+                    raise
+
+            with resp_ctx as resp:
+                body = resp.read()
+                self.send_response(resp.status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read() or json.dumps({"error": str(exc)}).encode("utf-8")
+            self.send_response(exc.code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(err_body)))
+            self.end_headers()
+            self.wfile.write(err_body)
+        except Exception as exc:
+            self.send_json(502, {"error": f"Erreur réseau vers api.sncf.com: {exc}"})
+
+    def send_json(self, status_code: int, payload: dict):
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def main():
+    port = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8080))
+    server = ThreadingHTTPServer(("0.0.0.0", port), PwaProxyHandler)
+    print(f"PWA TER Bandol <-> Marseille disponible sur http://localhost:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nArrêt du serveur.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
