@@ -624,6 +624,33 @@ body {
   gap: 0.5rem;
 }
 
+.hero-card__top-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.watch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.watch-btn[aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--brand-text);
+  border-color: var(--brand);
+}
+
 .hero-card__label {
   font-size: 0.76rem;
   font-weight: 750;

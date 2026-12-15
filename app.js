@@ -56,6 +56,7 @@ const state = {
   offsetMinutes: 0,
   customDatetime: null,
   trains: [],
+  watchedTrain: null, // { id, label, status, delayMinutes, platform }
   sourceMode: "loading", // "live" | "demo" | "cache" | "error"
   lastUpdated: null,
   deferredPrompt: null,
@@ -184,7 +185,12 @@ const I18N = {
     save: "Enregistrer",
     refreshTitle: "Actualiser",
     settingsBtnTitle: "Réglages",
-    swapTitle: "Inverser"
+    swapTitle: "Inverser",
+    watchBtn: "🔔 Suivre",
+    watchingBtn: "🔔 Suivi actif",
+    notifPlatformTitle: "Voie attribuée",
+    notifDelayTitle: "Retard détecté",
+    notifCancelTitle: "Train supprimé"
   },
   en: {
     liveSncf: "Live SNCF",
@@ -240,7 +246,12 @@ const I18N = {
     save: "Save",
     refreshTitle: "Refresh",
     settingsBtnTitle: "Settings",
-    swapTitle: "Swap"
+    swapTitle: "Swap",
+    watchBtn: "🔔 Watch",
+    watchingBtn: "🔔 Watching",
+    notifPlatformTitle: "Platform assigned",
+    notifDelayTitle: "Delay detected",
+    notifCancelTitle: "Train cancelled"
   }
 };
 
@@ -668,6 +679,78 @@ function createStatusBadge(train) {
   return badge;
 }
 
+function triggerTrainAlert(title, body) {
+  if (navigator.vibrate) {
+    navigator.vibrate([140, 80, 140]);
+  }
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+    }
+  } catch {
+    // Ignore audio context restriction
+  }
+  if ("Notification" in window && Notification.permission === "granted") {
+    try {
+      new Notification(title, {
+        body,
+        icon: "./icons/icon-192.png",
+        tag: "railcopilot-watch"
+      });
+    } catch {
+      // Ignore if SW notification required
+    }
+  }
+  els.statusLine.textContent = `${title} • ${body}`;
+}
+
+function checkWatchedTrainChanges() {
+  if (!state.watchedTrain) return;
+  const current = state.trains.find((tr) => tr.id === state.watchedTrain.id);
+  if (!current) return;
+
+  const prev = state.watchedTrain;
+  const trainLabel = `${current.mode} ${current.trainNumber}`;
+
+  if (current.platform && current.platform !== prev.platform) {
+    triggerTrainAlert(
+      t("notifPlatformTitle"),
+      `${trainLabel} → ${t("platform")} ${current.platform}`
+    );
+  }
+  if (current.status === "cancelled" && prev.status !== "cancelled") {
+    triggerTrainAlert(t("notifCancelTitle"), trainLabel);
+  } else if (
+    current.status === "delayed" &&
+    (prev.status !== "delayed" || current.delayMinutes > prev.delayMinutes)
+  ) {
+    const msg =
+      current.delayMinutes > 0
+        ? `${trainLabel} (+${current.delayMinutes} min)`
+        : trainLabel;
+    triggerTrainAlert(t("notifDelayTitle"), msg);
+  }
+
+  state.watchedTrain = {
+    id: current.id,
+    label: trainLabel,
+    status: current.status,
+    delayMinutes: current.delayMinutes,
+    platform: current.platform
+  };
+}
+
 function renderHero(trains) {
   els.heroSection.replaceChildren();
   const nextTrain = trains.find((t) => t.status !== "cancelled") || trains[0];
@@ -675,15 +758,44 @@ function renderHero(trains) {
 
   const card = el("article", "hero-card");
 
+  const isWatching = state.watchedTrain?.id === nextTrain.id;
+  const watchBtn = el("button", "watch-btn", isWatching ? t("watchingBtn") : t("watchBtn"));
+  watchBtn.type = "button";
+  watchBtn.setAttribute("aria-pressed", String(isWatching));
+  watchBtn.addEventListener("click", async () => {
+    if (isWatching) {
+      state.watchedTrain = null;
+      renderHero(state.trains);
+      return;
+    }
+    if ("Notification" in window && Notification.permission === "default") {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // Ignore
+      }
+    }
+    state.watchedTrain = {
+      id: nextTrain.id,
+      label: `${nextTrain.mode} ${nextTrain.trainNumber}`,
+      status: nextTrain.status,
+      delayMinutes: nextTrain.delayMinutes,
+      platform: nextTrain.platform
+    };
+    renderHero(state.trains);
+  });
+
   const top = el("div", "hero-card__top");
-  top.append(
-    el("span", "hero-card__label", t("nextTrain")),
+  const topRight = el("div", "hero-card__top-right");
+  topRight.append(
     el(
       "span",
       "countdown",
       nextTrain.status === "cancelled" ? t("trainCancelled") : formatCountdown(nextTrain.dep)
-    )
+    ),
+    watchBtn
   );
+  top.append(el("span", "hero-card__label", t("nextTrain")), topRight);
 
   const timesRow = el("div", "hero-card__times");
   const pair = el("div", "time-pair");
@@ -881,6 +993,7 @@ function applyGeolocDirection() {
 
 function render() {
   renderStatus();
+  checkWatchedTrainChanges();
   renderHero(state.trains);
   renderList(state.trains);
 }
@@ -1237,11 +1350,17 @@ function initEvents() {
     }
   }, 15000);
 
+  let refreshTick = 0;
   setInterval(() => {
-    if (document.visibilityState === "visible" && !state.customDatetime && state.offsetMinutes === 0) {
+    if (document.visibilityState !== "visible" || state.customDatetime || state.offsetMinutes !== 0) {
+      return;
+    }
+    refreshTick += 1;
+    // Rafraîchit toutes les 30s si un train est suivi, sinon toutes les 60s
+    if (state.watchedTrain || refreshTick % 2 === 0) {
       fetchTrains();
     }
-  }, 60000);
+  }, 30000);
 }
 
 function registerServiceWorker() {
