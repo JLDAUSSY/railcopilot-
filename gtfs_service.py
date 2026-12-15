@@ -102,6 +102,16 @@ def _extract_train_num(trip_id: str) -> str:
     return ""
 
 
+def _extract_commercial_mode(stop_id: str) -> str:
+    m = re.match(r"StopPoint:OCE([^-]+)-\d+", stop_id or "")
+    if m:
+        raw = m.group(1).strip()
+        if raw == "Train TER":
+            return "TER"
+        return raw
+    return "TER"
+
+
 def _parse_gtfs_time_seconds(t_str: str) -> int:
     parts = t_str.strip().split(":")
     h, m, s = int(parts[0]), int(parts[1]), int(parts[2])
@@ -267,6 +277,7 @@ def _build_pair_index(uic_a: str, uic_b: str) -> dict:
                             "trip_id": tid,
                             "service_id": row["service_id"],
                             "route_id": row["route_id"],
+                            "mode": _extract_commercial_mode(segment[0]["stop_id"]),
                             "train_num": train_num,
                             "direction": direction,
                             "terminus": stops[-1]["name"],
@@ -640,7 +651,7 @@ def get_journeys(from_id: str, to_id: str, dt_str: str = "", count: int = 12) ->
             "departure_date_time": _fmt_navitia_dt(dep_dt),
             "arrival_date_time": _fmt_navitia_dt(arr_dt),
             "display_informations": {
-                "commercial_mode": "TER",
+                "commercial_mode": t.get("mode", "TER"),
                 "headsign": num,
                 "direction": t["terminus"],
                 "platform": platform,
