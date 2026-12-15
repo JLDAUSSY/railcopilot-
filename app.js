@@ -672,63 +672,98 @@ function getTrainWatermarkSvg(train) {
   const mode = `${train.mode || ""} ${train.trainNumber || ""}`.toLowerCase();
 
   if (mode.includes("tgv") || mode.includes("inoui") || mode.includes("ouigo") || mode.includes("eurostar")) {
-    // Silhouette TGV profilée
-    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
-      <path d="M8 46h126c16 0 32-5 38-13 2-3 1-7-3-9-11-6-26-10-44-10H12c-3 0-4 2-4 5v27z"/>
-      <path d="M126 18h14c10 0 19 3 25 7h-39v-7z" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="20" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="42" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="64" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="86" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
+    // TGV INOUI : gris argent, bande carmillon, nez aérodynamique
+    return `<svg viewBox="0 0 200 56" aria-hidden="true">
+      <path d="M6 42h142c18 0 36-5 44-13 2-2 1-6-3-8-12-7-28-11-48-11H10c-2 0-4 2-4 4v28z" fill="#cbd5e1"/>
+      <path d="M148 10c14 1 28 5 39 11 4 2 5 6 3 8-4 4-11 7-18 9l-24-28z" fill="#e2e8f0"/>
+      <path d="M6 34h168l-8 5H6z" fill="#be123c"/>
+      <path d="M150 15h14c8 0 15 3 20 7h-34v-7z" fill="#0f172a"/>
+      <rect x="16" y="18" width="18" height="9" rx="2" fill="#1e293b"/>
+      <rect x="40" y="18" width="18" height="9" rx="2" fill="#1e293b"/>
+      <rect x="64" y="18" width="18" height="9" rx="2" fill="#1e293b"/>
+      <rect x="88" y="18" width="18" height="9" rx="2" fill="#1e293b"/>
+      <rect x="112" y="18" width="18" height="9" rx="2" fill="#1e293b"/>
+      <circle cx="28" cy="45" r="4" fill="#334155"/>
+      <circle cx="44" cy="45" r="4" fill="#334155"/>
+      <circle cx="132" cy="45" r="4" fill="#334155"/>
+      <circle cx="148" cy="45" r="4" fill="#334155"/>
+      <rect x="2" y="49" width="196" height="2.5" rx="1.2" fill="#64748b"/>
     </svg>`;
   }
 
-  if (mode.includes("elizabeth") || mode.includes("overground") || mode.includes("thameslink")) {
-    // Rame urbaine moderne (Elizabeth line / Thameslink)
-    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
-      <path d="M10 46h150c5 0 8-3 8-8l-6-18c-2-5-6-7-12-7H14c-3 0-4 2-4 5v28z"/>
-      <rect x="20" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="48" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="76" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="104" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
-      <path d="M134 19h18l5 12h-23V19z" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
+  if (state.network === "UK") {
+    if (mode.includes("elizabeth") || mode.includes("overground") || mode.includes("thameslink")) {
+      // Elizabeth line / UK commuter violet & blanc
+      return `<svg viewBox="0 0 200 56" aria-hidden="true">
+        <path d="M8 42h172c5 0 9-3 10-8l-6-17c-2-5-6-7-12-7H12c-2 0-4 2-4 4v28z" fill="#e2e8f0"/>
+        <path d="M8 31h180l-2 5H8z" fill="#6b21a8"/>
+        <rect x="18" y="16" width="24" height="11" rx="2.5" fill="#1e293b"/>
+        <rect x="48" y="16" width="24" height="11" rx="2.5" fill="#1e293b"/>
+        <rect x="78" y="16" width="24" height="11" rx="2.5" fill="#1e293b"/>
+        <rect x="108" y="16" width="24" height="11" rx="2.5" fill="#1e293b"/>
+        <path d="M142 16h26l5 11h-31V16z" fill="#0f172a"/>
+        <rect x="178" y="34" width="6" height="4" rx="1" fill="#facc15"/>
+        <circle cx="30" cy="45" r="4" fill="#334155"/>
+        <circle cx="48" cy="45" r="4" fill="#334155"/>
+        <circle cx="144" cy="45" r="4" fill="#334155"/>
+        <circle cx="162" cy="45" r="4" fill="#334155"/>
+        <rect x="2" y="49" width="196" height="2.5" rx="1.2" fill="#64748b"/>
+      </svg>`;
+    }
+
+    if (mode.includes("great western") || mode.includes("lner") || mode.includes("avanti")) {
+      // UK Intercity Class 800 (vert GWR / rouge LNER)
+      const stripe = mode.includes("great western") ? "#065f46" : "#b91c1c";
+      return `<svg viewBox="0 0 200 56" aria-hidden="true">
+        <path d="M6 42h152c14 0 27-4 32-11 2-4 0-8-6-11-9-5-22-9-38-9H10c-2 0-4 2-4 4v27z" fill="#f1f5f9"/>
+        <path d="M6 31h182l-8 6H6z" fill="${stripe}"/>
+        <path d="M146 15h16c8 0 16 3 21 7h-37v-7z" fill="#0f172a"/>
+        <rect x="18" y="18" width="20" height="9" rx="2" fill="#1e293b"/>
+        <rect x="44" y="18" width="20" height="9" rx="2" fill="#1e293b"/>
+        <rect x="70" y="18" width="20" height="9" rx="2" fill="#1e293b"/>
+        <rect x="96" y="18" width="20" height="9" rx="2" fill="#1e293b"/>
+        <rect x="178" y="34" width="6" height="4" rx="1" fill="#facc15"/>
+        <circle cx="30" cy="45" r="4" fill="#334155"/>
+        <circle cx="48" cy="45" r="4" fill="#334155"/>
+        <circle cx="140" cy="45" r="4" fill="#334155"/>
+        <circle cx="158" cy="45" r="4" fill="#334155"/>
+        <rect x="2" y="49" width="196" height="2.5" rx="1.2" fill="#64748b"/>
+      </svg>`;
+    }
+
+    // UK Régional / South Western Railway (bleu marine, blanc, bande rouge-orange & nez jaune UK)
+    return `<svg viewBox="0 0 200 56" aria-hidden="true">
+      <path d="M8 42h168c6 0 10-3 12-8l-5-16c-2-5-6-8-13-8H12c-2 0-4 2-4 4v28z" fill="#1e3a8a"/>
+      <path d="M8 31h179l-2 5H8z" fill="#ea580c"/>
+      <path d="M168 18h14l6 13h-20V18z" fill="#facc15"/>
+      <rect x="18" y="16" width="22" height="11" rx="2" fill="#e2e8f0"/>
+      <rect x="46" y="16" width="22" height="11" rx="2" fill="#e2e8f0"/>
+      <rect x="74" y="16" width="22" height="11" rx="2" fill="#e2e8f0"/>
+      <rect x="102" y="16" width="22" height="11" rx="2" fill="#e2e8f0"/>
+      <rect x="136" y="16" width="22" height="11" rx="2" fill="#0f172a"/>
+      <circle cx="30" cy="45" r="4" fill="#334155"/>
+      <circle cx="48" cy="45" r="4" fill="#334155"/>
+      <circle cx="142" cy="45" r="4" fill="#334155"/>
+      <circle cx="160" cy="45" r="4" fill="#334155"/>
+      <rect x="2" y="49" width="196" height="2.5" rx="1.2" fill="#64748b"/>
     </svg>`;
   }
 
-  if (
-    mode.includes("great western") ||
-    mode.includes("lner") ||
-    mode.includes("avanti") ||
-    mode.includes("crosscountry") ||
-    mode.includes("transpennine")
-  ) {
-    // Train rapide britannique (IET / Azuma)
-    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
-      <path d="M8 46h136c14 0 26-4 30-11 2-4 0-8-5-11-9-5-22-10-38-10H12c-3 0-4 2-4 5v27z"/>
-      <path d="M132 18h14c8 0 16 3 21 7h-35v-7z" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="18" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="42" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="66" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="90" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
-      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
-    </svg>`;
-  }
-
-  // Automotrice régionale TER / National Rail régional
-  return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
-    <path d="M10 46h144c8 0 14-4 16-10l-4-15c-2-5-7-8-14-8H14c-3 0-4 2-4 5v28z"/>
-    <rect x="20" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
-    <rect x="46" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
-    <rect x="72" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
-    <rect x="98" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
-    <path d="M126 19h22l4 11h-26V19z" fill="var(--surface-elevated)" opacity="0.65"/>
-    <circle cx="34" cy="48" r="4.5"/>
-    <circle cx="52" cy="48" r="4.5"/>
-    <circle cx="122" cy="48" r="4.5"/>
-    <circle cx="140" cy="48" r="4.5"/>
-    <rect x="4" y="52" width="172" height="2.5" rx="1.2"/>
+  // SNCF TER Régional (livrée bleu/gris argent & carmillon)
+  return `<svg viewBox="0 0 200 56" aria-hidden="true">
+    <path d="M8 42h162c8 0 14-4 17-10l-5-15c-2-5-7-7-14-7H12c-2 0-4 2-4 4v28z" fill="#cbd5e1"/>
+    <path d="M8 32h178l-3 5H8z" fill="#0284c7"/>
+    <path d="M150 10h18c6 0 11 2 14 7l3 10h-35V10z" fill="#0f172a"/>
+    <rect x="16" y="16" width="22" height="12" rx="2.5" fill="#1e293b"/>
+    <rect x="44" y="16" width="22" height="12" rx="2.5" fill="#1e293b"/>
+    <rect x="72" y="16" width="22" height="12" rx="2.5" fill="#1e293b"/>
+    <rect x="100" y="16" width="22" height="12" rx="2.5" fill="#1e293b"/>
+    <rect x="128" y="16" width="14" height="20" rx="2" fill="#be123c"/>
+    <circle cx="30" cy="45" r="4" fill="#334155"/>
+    <circle cx="48" cy="45" r="4" fill="#334155"/>
+    <circle cx="140" cy="45" r="4" fill="#334155"/>
+    <circle cx="158" cy="45" r="4" fill="#334155"/>
+    <rect x="2" y="49" width="196" height="2.5" rx="1.2" fill="#64748b"/>
   </svg>`;
 }
 
@@ -738,11 +773,6 @@ function renderHero(trains) {
   if (!nextTrain) return;
 
   const card = el("article", "hero-card");
-
-  const watermark = el("div", "hero-card__watermark");
-  watermark.setAttribute("aria-hidden", "true");
-  watermark.innerHTML = getTrainWatermarkSvg(nextTrain);
-  card.append(watermark);
 
   const top = el("div", "hero-card__top");
   top.append(
@@ -765,7 +795,12 @@ function renderHero(trains) {
     depEl.style.textDecoration = "line-through";
   }
   pair.append(depEl, el("span", "time-arrow", "→"), el("span", "time-arrival", formatTime(nextTrain.arr)));
-  timesRow.append(pair, el("span", "duration-pill", formatDuration(nextTrain.duration)));
+
+  const trainArt = el("div", "hero-card__train-art");
+  trainArt.setAttribute("aria-hidden", "true");
+  trainArt.innerHTML = getTrainWatermarkSvg(nextTrain);
+
+  timesRow.append(pair, trainArt, el("span", "duration-pill", formatDuration(nextTrain.duration)));
 
   const meta = el("div", "hero-card__meta");
   const metaLeft = el("div", "hero-card__meta-left");
