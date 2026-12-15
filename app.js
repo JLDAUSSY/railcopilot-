@@ -4,8 +4,8 @@ const DEFAULT_BY_NETWORK = {
     B: { id: "stop_area:SNCF:87751008", name: "Marseille Saint-Charles", lat: 43.3027, lon: 5.3804 }
   },
   UK: {
-    A: { id: "PAD", name: "London Paddington (PAD)", lat: 51.5154, lon: -0.1755 },
-    B: { id: "RDG", name: "Reading (RDG)", lat: 51.4589, lon: -0.9718 }
+    A: { id: "CLJ", name: "Clapham Junction (CLJ)", lat: 51.4644, lon: -0.1703 },
+    B: { id: "WOK", name: "Woking (WOK)", lat: 51.3186, lon: -0.5567 }
   }
 };
 
@@ -220,8 +220,8 @@ const I18N = {
     netUk: "🇬🇧 United Kingdom (National Rail)",
     stationA: "Station A (outbound)",
     stationB: "Station B (return)",
-    stationAPlaceholder: "Type first letters (e.g. London Paddington)",
-    stationBPlaceholder: "Type first letters (e.g. Reading)",
+    stationAPlaceholder: "Type first letters (e.g. Clapham Junction)",
+    stationBPlaceholder: "Type first letters (e.g. Woking)",
     nearestBtn: "📍 Nearest",
     helpStations: "Type the first letters of a station and pick from the list.",
     ukKeyLabel: "UK API Key (Rail Data Marketplace)",

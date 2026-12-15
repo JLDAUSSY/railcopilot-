@@ -92,8 +92,8 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             if not api_key:
                 self.send_json(200, {"demo": True, "message": "Aucune clé API UK configurée."})
                 return
-            from_id = qs.get("from", ["PAD"])[0]
-            to_id = qs.get("to", ["RDG"])[0]
+            from_id = qs.get("from", ["CLJ"])[0]
+            to_id = qs.get("to", ["WOK"])[0]
             offset = int(qs.get("offset", ["0"])[0])
             count = int(qs.get("count", ["12"])[0])
             try:
