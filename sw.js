@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v8";
+const CACHE_NAME = "railcopilot-v9";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,7 +9,12 @@ const APP_SHELL = [
   "./icons/icon-512.png",
   "./icons/jld-logo.png",
   "./icons/sncf.png",
-  "./icons/national-rail.png"
+  "./icons/national-rail.png",
+  "./icons/train-ter.jpg",
+  "./icons/train-tgv.jpg",
+  "./icons/train-uk-swr.jpg",
+  "./icons/train-uk-elizabeth.jpg",
+  "./icons/train-uk-iet.jpg"
 ];
 
 self.addEventListener("install", (event) => {
