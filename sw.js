@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v7";
+const CACHE_NAME = "railcopilot-v8";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -44,19 +44,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network-first pour avoir toujours la dernière version en ligne, repli cache hors-ligne
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.ok && url.origin === self.location.origin) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.ok && url.origin === self.location.origin) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
