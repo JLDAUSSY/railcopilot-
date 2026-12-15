@@ -29,21 +29,6 @@
           </div>
         </div>
         <div class="top-bar__actions">
-          <div class="network-logos" role="group" aria-label="Réseau ferroviaire">
-            <button type="button" class="net-logo-btn" id="net-logo-fr" data-net="FR" title="SNCF (France)">
-              <img src="./icons/sncf.png" alt="SNCF">
-            </button>
-            <button type="button" class="net-logo-btn" id="net-logo-uk" data-net="UK" title="National Rail (UK)">
-              <img src="./icons/national-rail.png" alt="National Rail">
-            </button>
-          </div>
-          <button type="button" class="geoloc-btn" id="geoloc-btn" aria-pressed="false" title="Basculer automatiquement le sens selon votre position">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
-              <circle cx="12" cy="10" r="3"/>
-            </svg>
-            <span id="geoloc-label">OFF</span>
-          </button>
           <button type="button" class="icon-btn" id="refresh-btn" aria-label="Actualiser les horaires" title="Actualiser">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
@@ -57,6 +42,24 @@
             </svg>
           </button>
         </div>
+      </div>
+
+      <div class="top-bar__controls">
+        <div class="network-logos" role="group" aria-label="Réseau ferroviaire">
+          <button type="button" class="net-logo-btn" id="net-logo-fr" data-net="FR" title="SNCF (France)">
+            <img src="./icons/sncf.png" alt="SNCF">
+          </button>
+          <button type="button" class="net-logo-btn" id="net-logo-uk" data-net="UK" title="National Rail (UK)">
+            <img src="./icons/national-rail.png" alt="National Rail">
+          </button>
+        </div>
+        <button type="button" class="geoloc-btn" id="geoloc-btn" aria-pressed="false" title="Basculer automatiquement le sens selon votre position">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+          <span id="geoloc-label">GPS OFF</span>
+        </button>
       </div>
 
       <div class="direction-bar" role="tablist" aria-label="Sens du trajet">
