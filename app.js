@@ -668,12 +668,81 @@ function createStatusBadge(train) {
   return badge;
 }
 
+function getTrainWatermarkSvg(train) {
+  const mode = `${train.mode || ""} ${train.trainNumber || ""}`.toLowerCase();
+
+  if (mode.includes("tgv") || mode.includes("inoui") || mode.includes("ouigo") || mode.includes("eurostar")) {
+    // Silhouette TGV profilée
+    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
+      <path d="M8 46h126c16 0 32-5 38-13 2-3 1-7-3-9-11-6-26-10-44-10H12c-3 0-4 2-4 5v27z"/>
+      <path d="M126 18h14c10 0 19 3 25 7h-39v-7z" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="20" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="42" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="64" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="86" y="21" width="16" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
+    </svg>`;
+  }
+
+  if (mode.includes("elizabeth") || mode.includes("overground") || mode.includes("thameslink")) {
+    // Rame urbaine moderne (Elizabeth line / Thameslink)
+    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
+      <path d="M10 46h150c5 0 8-3 8-8l-6-18c-2-5-6-7-12-7H14c-3 0-4 2-4 5v28z"/>
+      <rect x="20" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="48" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="76" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="104" y="19" width="22" height="12" rx="3" fill="var(--surface-elevated)" opacity="0.65"/>
+      <path d="M134 19h18l5 12h-23V19z" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
+    </svg>`;
+  }
+
+  if (
+    mode.includes("great western") ||
+    mode.includes("lner") ||
+    mode.includes("avanti") ||
+    mode.includes("crosscountry") ||
+    mode.includes("transpennine")
+  ) {
+    // Train rapide britannique (IET / Azuma)
+    return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
+      <path d="M8 46h136c14 0 26-4 30-11 2-4 0-8-5-11-9-5-22-10-38-10H12c-3 0-4 2-4 5v27z"/>
+      <path d="M132 18h14c8 0 16 3 21 7h-35v-7z" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="18" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="42" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="66" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="90" y="21" width="18" height="9" rx="2" fill="var(--surface-elevated)" opacity="0.65"/>
+      <rect x="4" y="49" width="172" height="3" rx="1.5"/>
+    </svg>`;
+  }
+
+  // Automotrice régionale TER / National Rail régional
+  return `<svg viewBox="0 0 180 60" fill="currentColor" aria-hidden="true">
+    <path d="M10 46h144c8 0 14-4 16-10l-4-15c-2-5-7-8-14-8H14c-3 0-4 2-4 5v28z"/>
+    <rect x="20" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
+    <rect x="46" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
+    <rect x="72" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
+    <rect x="98" y="19" width="20" height="11" rx="2.5" fill="var(--surface-elevated)" opacity="0.65"/>
+    <path d="M126 19h22l4 11h-26V19z" fill="var(--surface-elevated)" opacity="0.65"/>
+    <circle cx="34" cy="48" r="4.5"/>
+    <circle cx="52" cy="48" r="4.5"/>
+    <circle cx="122" cy="48" r="4.5"/>
+    <circle cx="140" cy="48" r="4.5"/>
+    <rect x="4" y="52" width="172" height="2.5" rx="1.2"/>
+  </svg>`;
+}
+
 function renderHero(trains) {
   els.heroSection.replaceChildren();
   const nextTrain = trains.find((t) => t.status !== "cancelled") || trains[0];
   if (!nextTrain) return;
 
   const card = el("article", "hero-card");
+
+  const watermark = el("div", "hero-card__watermark");
+  watermark.setAttribute("aria-hidden", "true");
+  watermark.innerHTML = getTrainWatermarkSvg(nextTrain);
+  card.append(watermark);
 
   const top = el("div", "hero-card__top");
   top.append(

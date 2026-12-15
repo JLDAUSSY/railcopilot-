@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v5";
+const CACHE_NAME = "railcopilot-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
