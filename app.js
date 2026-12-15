@@ -1,14 +1,24 @@
-const DEFAULT_STATIONS = {
-  A: { id: "stop_area:SNCF:87755223", name: "Bandol", lat: 43.1394, lon: 5.7524 },
-  B: { id: "stop_area:SNCF:87751008", name: "Marseille Saint-Charles", lat: 43.3027, lon: 5.3804 }
+const DEFAULT_BY_NETWORK = {
+  FR: {
+    A: { id: "stop_area:SNCF:87755223", name: "Bandol", lat: 43.1394, lon: 5.7524 },
+    B: { id: "stop_area:SNCF:87751008", name: "Marseille Saint-Charles", lat: 43.3027, lon: 5.3804 }
+  },
+  UK: {
+    A: { id: "PAD", name: "London Paddington (PAD)", lat: 51.5154, lon: -0.1755 },
+    B: { id: "RDG", name: "Reading (RDG)", lat: 51.4589, lon: -0.9718 }
+  }
 };
 
 const STORAGE_KEYS = {
+  NETWORK: "ter_bdl_mrs_network",
   DIRECTION: "ter_bdl_mrs_direction",
   STATION_A: "ter_bdl_mrs_station_a",
   STATION_B: "ter_bdl_mrs_station_b",
+  UK_STATION_A: "ter_bdl_mrs_uk_station_a",
+  UK_STATION_B: "ter_bdl_mrs_uk_station_b",
   GEOLOC: "ter_bdl_mrs_geoloc",
   TOKEN: "ter_bdl_mrs_sncf_token",
+  UK_KEY: "ter_bdl_mrs_uk_key",
   PROXY: "ter_bdl_mrs_proxy_url",
   THEME: "ter_bdl_mrs_theme",
   CACHE_PREFIX: "ter_bdl_mrs_cache_"
@@ -26,9 +36,19 @@ function loadSavedStation(key, fallback) {
   return fallback;
 }
 
+function getNetworkStationKeys(net) {
+  return net === "UK"
+    ? { a: STORAGE_KEYS.UK_STATION_A, b: STORAGE_KEYS.UK_STATION_B }
+    : { a: STORAGE_KEYS.STATION_A, b: STORAGE_KEYS.STATION_B };
+}
+
+const initialNet = localStorage.getItem(STORAGE_KEYS.NETWORK) === "UK" ? "UK" : "FR";
+const initialKeys = getNetworkStationKeys(initialNet);
+
 const state = {
-  stationA: loadSavedStation(STORAGE_KEYS.STATION_A, DEFAULT_STATIONS.A),
-  stationB: loadSavedStation(STORAGE_KEYS.STATION_B, DEFAULT_STATIONS.B),
+  network: initialNet,
+  stationA: loadSavedStation(initialKeys.a, DEFAULT_BY_NETWORK[initialNet].A),
+  stationB: loadSavedStation(initialKeys.b, DEFAULT_BY_NETWORK[initialNet].B),
   direction: localStorage.getItem(STORAGE_KEYS.DIRECTION) || "BDL_MRS",
   geolocEnabled: localStorage.getItem(STORAGE_KEYS.GEOLOC) === "true",
   offsetMinutes: 0,
@@ -68,11 +88,13 @@ const els = {
   settingsDialog: document.getElementById("settings-dialog"),
   settingsForm: document.getElementById("settings-form"),
   closeSettingsBtn: document.getElementById("close-settings-btn"),
+  networkSelect: document.getElementById("network-select"),
   stationAInput: document.getElementById("station-a-input"),
   stationBInput: document.getElementById("station-b-input"),
   stationAList: document.getElementById("station-a-list"),
   stationBList: document.getElementById("station-b-list"),
   nearestStationBtn: document.getElementById("nearest-station-btn"),
+  ukKeyInput: document.getElementById("uk-key-input"),
   sncfTokenInput: document.getElementById("sncf-token-input"),
   proxyUrlInput: document.getElementById("proxy-url-input"),
   themeSelect: document.getElementById("theme-select"),
@@ -82,6 +104,7 @@ const els = {
 function getSettings() {
   return {
     token: (localStorage.getItem(STORAGE_KEYS.TOKEN) || "").trim(),
+    ukKey: (localStorage.getItem(STORAGE_KEYS.UK_KEY) || "").trim(),
     proxyUrl: (localStorage.getItem(STORAGE_KEYS.PROXY) || "/api/sncf").trim().replace(/\/$/, ""),
     theme: localStorage.getItem(STORAGE_KEYS.THEME) || "auto"
   };
@@ -147,6 +170,7 @@ function formatCountdown(depDate) {
 
 function shortStationName(name) {
   return (name || "")
+    .replace(/\s+\([A-Z]{3}\)$/i, "")
     .replace(/\s+Saint-Charles$/i, "")
     .replace(/\s+Centre$/i, "")
     .trim();
@@ -354,23 +378,39 @@ async function fetchTrains() {
   els.refreshBtn.classList.add("is-spinning");
   const { from, to } = getRouteEndpoints();
   const queryDate = getQueryDate();
-  const { token, proxyUrl } = getSettings();
+  const { token, ukKey, proxyUrl } = getSettings();
 
-  const params = new URLSearchParams({
-    from: from.id,
-    to: to.id,
-    datetime: formatNavitiaDatetime(queryDate),
-    datetime_represents: "departure",
-    data_freshness: "realtime",
-    max_nb_transfers: "0",
-    count: "12",
-    min_nb_journeys: "8"
-  });
-
-  const url = `${proxyUrl}/journeys?${params.toString()}`;
+  let url = "";
   const headers = {};
-  if (token) {
-    headers["X-Sncf-Token"] = token;
+  if (state.network === "UK") {
+    const offsetMin = state.customDatetime
+      ? Math.round((queryDate.getTime() - Date.now()) / 60000)
+      : state.offsetMinutes;
+    const params = new URLSearchParams({
+      from: from.id,
+      to: to.id,
+      offset: String(offsetMin),
+      count: "12"
+    });
+    url = `/api/uk/journeys?${params.toString()}`;
+    if (ukKey) {
+      headers["X-Uk-Rail-Key"] = ukKey;
+    }
+  } else {
+    const params = new URLSearchParams({
+      from: from.id,
+      to: to.id,
+      datetime: formatNavitiaDatetime(queryDate),
+      datetime_represents: "departure",
+      data_freshness: "realtime",
+      max_nb_transfers: "0",
+      count: "12",
+      min_nb_journeys: "8"
+    });
+    url = `${proxyUrl}/journeys?${params.toString()}`;
+    if (token) {
+      headers["X-Sncf-Token"] = token;
+    }
   }
 
   try {
@@ -474,7 +514,8 @@ function renderHero(trains) {
   metaLeft.style.gap = "0.45rem";
   metaLeft.append(el("span", "train-num", `${nextTrain.mode} ${nextTrain.trainNumber}`));
   if (nextTrain.platform) {
-    metaLeft.append(el("span", "platform-badge", `Voie ${nextTrain.platform}`));
+    const platPrefix = state.network === "UK" ? "Platform" : "Voie";
+    metaLeft.append(el("span", "platform-badge", `${platPrefix} ${nextTrain.platform}`));
   }
   meta.append(metaLeft, createStatusBadge(nextTrain));
 
@@ -588,8 +629,9 @@ function renderStatus() {
   els.dirMrsBdl.querySelector(".direction-tab__to").textContent = shortA;
 
   const timeStr = state.lastUpdated ? formatTime(state.lastUpdated) : "";
+  const liveLabel = state.network === "UK" ? "National Rail UK" : "Temps réel SNCF";
   if (state.sourceMode === "live") {
-    els.statusLine.textContent = `Temps réel SNCF • MàJ ${timeStr}`;
+    els.statusLine.textContent = `${liveLabel} • MàJ ${timeStr}`;
     els.demoBanner.hidden = true;
   } else if (state.sourceMode === "cache") {
     els.statusLine.textContent = `Hors ligne (cache ${timeStr})`;
@@ -671,15 +713,19 @@ function initEvents() {
     }
   });
 
+  function getStationsApiBase(net) {
+    return net === "UK" ? "/api/uk" : getSettings().proxyUrl;
+  }
+
   els.nearestStationBtn.addEventListener("click", () => {
     if (!navigator.geolocation) return;
     els.nearestStationBtn.disabled = true;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const { proxyUrl } = getSettings();
+          const base = getStationsApiBase(els.networkSelect.value);
           const { latitude, longitude } = pos.coords;
-          const res = await fetch(`${proxyUrl}/stations?lat=${latitude}&lon=${longitude}&limit=1`);
+          const res = await fetch(`${base}/stations?lat=${latitude}&lon=${longitude}&limit=1`);
           if (res.ok) {
             const data = await res.json();
             const st = data.stations?.[0];
@@ -736,10 +782,11 @@ function initEvents() {
     }
   });
 
-  async function queryStations(q) {
-    const { proxyUrl } = getSettings();
+  async function queryStations(q, netOverride) {
+    const net = netOverride || els.networkSelect.value || state.network;
+    const base = getStationsApiBase(net);
     try {
-      const res = await fetch(`${proxyUrl}/stations?q=${encodeURIComponent(q)}&limit=12`);
+      const res = await fetch(`${base}/stations?q=${encodeURIComponent(q)}&limit=12`);
       if (!res.ok) return [];
       const data = await res.json();
       const list = Array.isArray(data.stations) ? data.stations : [];
@@ -857,12 +904,27 @@ function initEvents() {
   setupStationAutocomplete(els.stationAInput, els.stationAList);
   setupStationAutocomplete(els.stationBInput, els.stationBList);
 
+  els.networkSelect.addEventListener("change", () => {
+    const net = els.networkSelect.value;
+    const keys = getNetworkStationKeys(net);
+    const stA = loadSavedStation(keys.a, DEFAULT_BY_NETWORK[net].A);
+    const stB = loadSavedStation(keys.b, DEFAULT_BY_NETWORK[net].B);
+    els.stationAInput.value = stA.name;
+    els.stationBInput.value = stB.name;
+    state.stationLookup.set(stA.name.toLowerCase(), stA);
+    state.stationLookup.set(stB.name.toLowerCase(), stB);
+    els.stationAList.hidden = true;
+    els.stationBList.hidden = true;
+  });
+
   const openSettings = () => {
     const s = getSettings();
+    els.networkSelect.value = state.network;
     els.stationAInput.value = state.stationA.name;
     els.stationBInput.value = state.stationB.name;
     state.stationLookup.set(state.stationA.name.toLowerCase(), state.stationA);
     state.stationLookup.set(state.stationB.name.toLowerCase(), state.stationB);
+    els.ukKeyInput.value = s.ukKey;
     els.sncfTokenInput.value = s.token;
     els.proxyUrlInput.value = s.proxyUrl;
     els.themeSelect.value = s.theme;
@@ -873,27 +935,37 @@ function initEvents() {
   els.openSettingsFromBanner.addEventListener("click", openSettings);
   els.closeSettingsBtn.addEventListener("click", () => els.settingsDialog.close());
 
-  async function resolveStationInput(inputVal, fallback) {
+  async function resolveStationInput(inputVal, fallback, net) {
     const clean = inputVal.trim();
     if (!clean) return fallback;
     const hit = state.stationLookup.get(clean.toLowerCase());
     if (hit) return hit;
-    const found = await queryStations(clean);
+    const found = await queryStations(clean, net);
     return found[0] || fallback;
   }
 
   els.settingsForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const nextNet = els.networkSelect.value === "UK" ? "UK" : "FR";
+    const keys = getNetworkStationKeys(nextNet);
+    const defaults = DEFAULT_BY_NETWORK[nextNet];
+
     const [nextA, nextB] = await Promise.all([
-      resolveStationInput(els.stationAInput.value, state.stationA),
-      resolveStationInput(els.stationBInput.value, state.stationB)
+      resolveStationInput(els.stationAInput.value, defaults.A, nextNet),
+      resolveStationInput(els.stationBInput.value, defaults.B, nextNet)
     ]);
 
-    const routeChanged = nextA.id !== state.stationA.id || nextB.id !== state.stationB.id;
+    const routeChanged =
+      nextNet !== state.network ||
+      nextA.id !== state.stationA.id ||
+      nextB.id !== state.stationB.id;
+
+    state.network = nextNet;
     state.stationA = nextA;
     state.stationB = nextB;
-    localStorage.setItem(STORAGE_KEYS.STATION_A, JSON.stringify(nextA));
-    localStorage.setItem(STORAGE_KEYS.STATION_B, JSON.stringify(nextB));
+    localStorage.setItem(STORAGE_KEYS.NETWORK, nextNet);
+    localStorage.setItem(keys.a, JSON.stringify(nextA));
+    localStorage.setItem(keys.b, JSON.stringify(nextB));
 
     if (routeChanged) {
       localStorage.removeItem(STORAGE_KEYS.CACHE_PREFIX + "BDL_MRS");
@@ -901,6 +973,7 @@ function initEvents() {
       state.expandedIds.clear();
     }
 
+    localStorage.setItem(STORAGE_KEYS.UK_KEY, els.ukKeyInput.value.trim());
     localStorage.setItem(STORAGE_KEYS.TOKEN, els.sncfTokenInput.value.trim());
     localStorage.setItem(
       STORAGE_KEYS.PROXY,

@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import gtfs_service
+import uk_rail_service
 
 ROOT_DIR = Path(__file__).resolve().parent
 SNCF_BASE_URL = os.environ.get("SNCF_BASE_URL", "https://api.sncf.com/v1/coverage/sncf")
@@ -28,10 +29,10 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("image/svg+xml", ".svg")
 
 
-def load_env_token() -> str:
-    env_token = os.environ.get("SNCF_API_TOKEN", "").strip()
-    if env_token:
-        return env_token
+def load_env_value(var_name: str) -> str:
+    env_val = os.environ.get(var_name, "").strip()
+    if env_val:
+        return env_val
     env_file = ROOT_DIR / ".env"
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -39,9 +40,13 @@ def load_env_token() -> str:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, val = line.split("=", 1)
-            if key.strip() == "SNCF_API_TOKEN":
+            if key.strip() == var_name:
                 return val.strip().strip('"').strip("'")
     return ""
+
+
+def load_env_token() -> str:
+    return load_env_value("SNCF_API_TOKEN")
 
 
 class PwaProxyHandler(SimpleHTTPRequestHandler):
@@ -57,7 +62,53 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/api/sncf/"):
             self.handle_sncf_proxy(parsed)
             return
+        if parsed.path.startswith("/api/uk/"):
+            self.handle_uk_proxy(parsed)
+            return
         super().do_GET()
+
+    def handle_uk_proxy(self, parsed):
+        subpath = parsed.path[len("/api/uk/"):].lstrip("/")
+        qs = parse_qs(parsed.query)
+        if subpath == "stations":
+            q = qs.get("q", [""])[0]
+            limit = int(qs.get("limit", ["20"])[0])
+            lat_s = qs.get("lat", [""])[0]
+            lon_s = qs.get("lon", [""])[0]
+            try:
+                if lat_s and lon_s:
+                    res = uk_rail_service.nearest_stations(float(lat_s), float(lon_s), limit)
+                else:
+                    res = uk_rail_service.search_stations(q, limit)
+                self.send_json(200, {"stations": res})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+            return
+
+        if subpath == "journeys":
+            api_key = self.headers.get("X-Uk-Rail-Key", "").strip() or load_env_value("UK_RAIL_API_KEY")
+            if not api_key:
+                self.send_json(200, {"demo": True, "message": "Aucune clé API UK configurée."})
+                return
+            from_id = qs.get("from", ["PAD"])[0]
+            to_id = qs.get("to", ["RDG"])[0]
+            offset = int(qs.get("offset", ["0"])[0])
+            count = int(qs.get("count", ["12"])[0])
+            try:
+                payload = uk_rail_service.get_journeys(from_id, to_id, api_key, offset, count)
+                self.send_json(200, payload)
+            except urllib.error.HTTPError as exc:
+                err_body = exc.read() or json.dumps({"error": str(exc)}).encode("utf-8")
+                self.send_response(exc.code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(err_body)))
+                self.end_headers()
+                self.wfile.write(err_body)
+            except Exception as exc:
+                self.send_json(502, {"error": f"Erreur réseau National Rail: {exc}"})
+            return
+
+        self.send_json(404, {"error": "Endpoint UK inconnu"})
 
     def handle_sncf_proxy(self, parsed):
         token = self.headers.get("X-Sncf-Token", "").strip() or load_env_token()

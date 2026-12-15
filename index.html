@@ -71,7 +71,7 @@
     <main class="main-content">
       <section class="banner banner--demo" id="demo-banner" hidden>
         <div class="banner__text">
-          <strong>Mode démonstration</strong> — Horaires d'exemple. Ajoutez votre clé API SNCF gratuite pour les données temps réel.
+          <strong>Mode démonstration</strong> — Horaires d'exemple. Ajoutez votre clé API dans les Réglages pour les données temps réel.
         </div>
         <button type="button" class="banner__cta" id="open-settings-from-banner">Configurer</button>
       </section>
@@ -121,6 +121,14 @@
 
       <div class="dialog__body">
         <div class="field">
+          <label for="network-select">Réseau ferroviaire</label>
+          <select id="network-select">
+            <option value="FR">🇫🇷 France (SNCF — sans clé)</option>
+            <option value="UK">🇬🇧 Royaume-Uni (National Rail)</option>
+          </select>
+        </div>
+
+        <div class="field">
           <label for="station-a-input">Gare A (trajet aller)</label>
           <div class="autocomplete">
             <div class="field__row">
@@ -139,6 +147,14 @@
           </div>
           <p class="field__help">
             Tapez les premières lettres d'une gare SNCF puis choisissez dans la liste.
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="uk-key-input">Clé API UK (Rail Data Marketplace)</label>
+          <input type="password" id="uk-key-input" placeholder="Consumer Key National Rail" autocomplete="off">
+          <p class="field__help">
+            Nécessaire uniquement pour le réseau <strong>🇬🇧 Royaume-Uni</strong> (onglet <em>API access → Consumer key</em> sur raildata.org.uk).
           </p>
         </div>
 
