@@ -11,6 +11,7 @@ const DEFAULT_BY_NETWORK = {
 
 const STORAGE_KEYS = {
   NETWORK: "ter_bdl_mrs_network",
+  LANG: "ter_bdl_mrs_lang",
   DIRECTION: "ter_bdl_mrs_direction",
   STATION_A: "ter_bdl_mrs_station_a",
   STATION_B: "ter_bdl_mrs_station_b",
@@ -47,6 +48,7 @@ const initialKeys = getNetworkStationKeys(initialNet);
 
 const state = {
   network: initialNet,
+  lang: localStorage.getItem(STORAGE_KEYS.LANG) === "en" ? "en" : "fr",
   stationA: loadSavedStation(initialKeys.a, DEFAULT_BY_NETWORK[initialNet].A),
   stationB: loadSavedStation(initialKeys.b, DEFAULT_BY_NETWORK[initialNet].B),
   direction: localStorage.getItem(STORAGE_KEYS.DIRECTION) || "BDL_MRS",
@@ -64,6 +66,8 @@ const state = {
 const els = {
   brandTitle: document.getElementById("brand-title"),
   statusLine: document.getElementById("status-line"),
+  netLogoFr: document.getElementById("net-logo-fr"),
+  netLogoUk: document.getElementById("net-logo-uk"),
   geolocBtn: document.getElementById("geoloc-btn"),
   geolocLabel: document.getElementById("geoloc-label"),
   refreshBtn: document.getElementById("refresh-btn"),
@@ -72,11 +76,14 @@ const els = {
   dirMrsBdl: document.getElementById("dir-mrs-bdl"),
   swapBtn: document.getElementById("swap-btn"),
   demoBanner: document.getElementById("demo-banner"),
+  demoBannerText: document.getElementById("demo-banner-text"),
   openSettingsFromBanner: document.getElementById("open-settings-from-banner"),
   installBanner: document.getElementById("install-banner"),
+  installBannerText: document.getElementById("install-banner-text"),
   installBtn: document.getElementById("install-btn"),
   dismissInstallBtn: document.getElementById("dismiss-install-btn"),
   chips: Array.from(document.querySelectorAll(".chip[data-offset]")),
+  chipNow: document.getElementById("chip-now"),
   customTimeBtn: document.getElementById("custom-time-btn"),
   customTimeRow: document.getElementById("custom-time-row"),
   customDatetime: document.getElementById("custom-datetime"),
@@ -86,20 +93,204 @@ const els = {
   routeMeta: document.getElementById("route-meta"),
   trainsList: document.getElementById("trains-list"),
   settingsDialog: document.getElementById("settings-dialog"),
+  settingsTitle: document.getElementById("settings-title"),
   settingsForm: document.getElementById("settings-form"),
   closeSettingsBtn: document.getElementById("close-settings-btn"),
+  langLabel: document.getElementById("lang-label"),
+  langBtnFr: document.getElementById("lang-btn-fr"),
+  langBtnEn: document.getElementById("lang-btn-en"),
+  labelNetwork: document.getElementById("label-network"),
   networkSelect: document.getElementById("network-select"),
+  optNetFr: document.getElementById("opt-net-fr"),
+  optNetUk: document.getElementById("opt-net-uk"),
+  labelStationA: document.getElementById("label-station-a"),
+  labelStationB: document.getElementById("label-station-b"),
   stationAInput: document.getElementById("station-a-input"),
   stationBInput: document.getElementById("station-b-input"),
   stationAList: document.getElementById("station-a-list"),
   stationBList: document.getElementById("station-b-list"),
   nearestStationBtn: document.getElementById("nearest-station-btn"),
+  helpStations: document.getElementById("help-stations"),
+  labelUkKey: document.getElementById("label-uk-key"),
   ukKeyInput: document.getElementById("uk-key-input"),
+  helpUkKey: document.getElementById("help-uk-key"),
+  labelSncfKey: document.getElementById("label-sncf-key"),
   sncfTokenInput: document.getElementById("sncf-token-input"),
+  helpSncfKey: document.getElementById("help-sncf-key"),
+  labelProxyUrl: document.getElementById("label-proxy-url"),
   proxyUrlInput: document.getElementById("proxy-url-input"),
+  helpProxyUrl: document.getElementById("help-proxy-url"),
+  labelTheme: document.getElementById("label-theme"),
   themeSelect: document.getElementById("theme-select"),
-  clearCacheBtn: document.getElementById("clear-cache-btn")
+  optThemeAuto: document.getElementById("opt-theme-auto"),
+  optThemeLight: document.getElementById("opt-theme-light"),
+  optThemeDark: document.getElementById("opt-theme-dark"),
+  clearCacheBtn: document.getElementById("clear-cache-btn"),
+  saveSettingsBtn: document.getElementById("save-settings-btn")
 };
+
+const I18N = {
+  fr: {
+    liveSncf: "Temps réel SNCF",
+    liveUk: "National Rail UK",
+    updatedAt: "MàJ",
+    offlineCache: "Hors ligne (cache",
+    demoMode: "Mode démo",
+    loading: "Chargement…",
+    demoBannerHtml: "<strong>Mode démonstration</strong> — Horaires d'exemple. Ajoutez votre clé API dans les Réglages pour les données temps réel.",
+    configure: "Configurer",
+    installBannerHtml: "<strong>Installer l'app</strong> — Accès direct depuis l'écran d'accueil.",
+    install: "Installer",
+    now: "Maintenant",
+    timeCustom: "Heure…",
+    nextTrain: "Prochain train",
+    departingNow: "Départ imminent",
+    inTime: "Dans",
+    trainCancelled: "Train supprimé",
+    cancelled: "Supprimé",
+    delayedPlus: "Retard +",
+    delayed: "Retardé",
+    onTime: "À l'heure",
+    platform: "Voie",
+    nextDepartures: "Prochains départs",
+    noTrains: "Aucun train direct trouvé pour cet horaire. Essayez un autre créneau.",
+    dirPrefix: "Dir.",
+    noStationFound: "Aucune gare trouvée",
+    geolocUnsupported: "Géolocalisation non supportée",
+    settingsTitle: "Réglages & Affichage",
+    langLabel: "Langue / Language",
+    networkLabel: "Réseau ferroviaire",
+    netFr: "🇫🇷 France (SNCF — sans clé)",
+    netUk: "🇬🇧 Royaume-Uni (National Rail)",
+    stationA: "Gare A (trajet aller)",
+    stationB: "Gare B (trajet retour)",
+    stationAPlaceholder: "Tapez les premières lettres (ex : Bandol)",
+    stationBPlaceholder: "Tapez les premières lettres (ex : Marseille)",
+    nearestBtn: "📍 Proche",
+    helpStations: "Tapez les premières lettres d'une gare puis choisissez dans la liste.",
+    ukKeyLabel: "Clé API UK (Rail Data Marketplace)",
+    ukKeyPlaceholder: "Consumer Key National Rail",
+    helpUkKeyHtml: "Nécessaire uniquement pour le réseau <strong>🇬🇧 Royaume-Uni</strong> (onglet <em>API access → Consumer key</em> sur raildata.org.uk).",
+    sncfKeyLabel: "Clé API SNCF (optionnelle)",
+    sncfKeyPlaceholder: "Laissez vide pour le mode Open Data sans clé",
+    helpSncfKeyHtml: "Par défaut, l'application utilise gratuitement et <strong>sans clé</strong> les flux officiels SNCF Open Data (GTFS + GTFS-RT via <code>transport.data.gouv.fr</code>).",
+    proxyLabel: "Point d'accès API",
+    helpProxyHtml: "Par défaut <code>/api/sncf</code> (proxy local <code>server.py</code> ou serverless).",
+    themeLabel: "Thème",
+    themeAuto: "Automatique (système)",
+    themeLight: "Clair (plein soleil)",
+    themeDark: "Sombre",
+    clearCache: "Vider le cache",
+    save: "Enregistrer",
+    refreshTitle: "Actualiser",
+    settingsBtnTitle: "Réglages",
+    swapTitle: "Inverser"
+  },
+  en: {
+    liveSncf: "Live SNCF",
+    liveUk: "National Rail UK",
+    updatedAt: "Updated",
+    offlineCache: "Offline (cached",
+    demoMode: "Demo mode",
+    loading: "Loading…",
+    demoBannerHtml: "<strong>Demo mode</strong> — Sample schedules. Add your API key in Settings for live real-time data.",
+    configure: "Settings",
+    installBannerHtml: "<strong>Install app</strong> — Quick access from your home screen.",
+    install: "Install",
+    now: "Now",
+    timeCustom: "Time…",
+    nextTrain: "Next train",
+    departingNow: "Departing now",
+    inTime: "In",
+    trainCancelled: "Train cancelled",
+    cancelled: "Cancelled",
+    delayedPlus: "Delayed +",
+    delayed: "Delayed",
+    onTime: "On time",
+    platform: "Platform",
+    nextDepartures: "Next departures",
+    noTrains: "No direct trains found for this time. Try another slot.",
+    dirPrefix: "To",
+    noStationFound: "No station found",
+    geolocUnsupported: "Geolocation not supported",
+    settingsTitle: "Settings & Display",
+    langLabel: "Language / Langue",
+    networkLabel: "Rail network",
+    netFr: "🇫🇷 France (SNCF — keyless)",
+    netUk: "🇬🇧 United Kingdom (National Rail)",
+    stationA: "Station A (outbound)",
+    stationB: "Station B (return)",
+    stationAPlaceholder: "Type first letters (e.g. London Paddington)",
+    stationBPlaceholder: "Type first letters (e.g. Reading)",
+    nearestBtn: "📍 Nearest",
+    helpStations: "Type the first letters of a station and pick from the list.",
+    ukKeyLabel: "UK API Key (Rail Data Marketplace)",
+    ukKeyPlaceholder: "National Rail Consumer Key",
+    helpUkKeyHtml: "Required only for <strong>🇬🇧 United Kingdom</strong> (<em>API access → Consumer key</em> on raildata.org.uk).",
+    sncfKeyLabel: "SNCF API Key (optional)",
+    sncfKeyPlaceholder: "Leave empty for keyless Open Data mode",
+    helpSncfKeyHtml: "By default, the app uses official SNCF Open Data feeds <strong>free and keyless</strong> (GTFS + GTFS-RT via <code>transport.data.gouv.fr</code>).",
+    proxyLabel: "API endpoint",
+    helpProxyHtml: "Default <code>/api/sncf</code> (local <code>server.py</code> proxy or serverless).",
+    themeLabel: "Theme",
+    themeAuto: "Auto (system)",
+    themeLight: "Light (daylight)",
+    themeDark: "Dark",
+    clearCache: "Clear cache",
+    save: "Save",
+    refreshTitle: "Refresh",
+    settingsBtnTitle: "Settings",
+    swapTitle: "Swap"
+  }
+};
+
+function t(key) {
+  return (I18N[state.lang] && I18N[state.lang][key]) || I18N.fr[key] || key;
+}
+
+function applyLanguage(lang) {
+  state.lang = lang === "en" ? "en" : "fr";
+  document.documentElement.lang = state.lang;
+  els.langBtnFr.setAttribute("aria-pressed", String(state.lang === "fr"));
+  els.langBtnEn.setAttribute("aria-pressed", String(state.lang === "en"));
+
+  els.demoBannerText.innerHTML = t("demoBannerHtml");
+  els.openSettingsFromBanner.textContent = t("configure");
+  els.installBannerText.innerHTML = t("installBannerHtml");
+  els.installBtn.textContent = t("install");
+  els.chipNow.textContent = t("now");
+  els.customTimeBtn.textContent = t("timeCustom");
+  els.listTitle.textContent = t("nextDepartures");
+  els.refreshBtn.title = t("refreshTitle");
+  els.settingsBtn.title = t("settingsBtnTitle");
+  els.swapBtn.title = t("swapTitle");
+
+  els.settingsTitle.textContent = t("settingsTitle");
+  els.langLabel.textContent = t("langLabel");
+  els.labelNetwork.textContent = t("networkLabel");
+  els.optNetFr.textContent = t("netFr");
+  els.optNetUk.textContent = t("netUk");
+  els.labelStationA.textContent = t("stationA");
+  els.labelStationB.textContent = t("stationB");
+  els.stationAInput.placeholder = t("stationAPlaceholder");
+  els.stationBInput.placeholder = t("stationBPlaceholder");
+  els.nearestStationBtn.textContent = t("nearestBtn");
+  els.helpStations.textContent = t("helpStations");
+  els.labelUkKey.textContent = t("ukKeyLabel");
+  els.ukKeyInput.placeholder = t("ukKeyPlaceholder");
+  els.helpUkKey.innerHTML = t("helpUkKeyHtml");
+  els.labelSncfKey.textContent = t("sncfKeyLabel");
+  els.sncfTokenInput.placeholder = t("sncfKeyPlaceholder");
+  els.helpSncfKey.innerHTML = t("helpSncfKeyHtml");
+  els.labelProxyUrl.textContent = t("proxyLabel");
+  els.helpProxyUrl.innerHTML = t("helpProxyHtml");
+  els.labelTheme.textContent = t("themeLabel");
+  els.optThemeAuto.textContent = t("themeAuto");
+  els.optThemeLight.textContent = t("themeLight");
+  els.optThemeDark.textContent = t("themeDark");
+  els.clearCacheBtn.textContent = t("clearCache");
+  els.saveSettingsBtn.textContent = t("save");
+}
 
 function getSettings() {
   return {
@@ -161,11 +352,11 @@ function formatDuration(seconds) {
 
 function formatCountdown(depDate) {
   const diffMin = Math.round((depDate.getTime() - Date.now()) / 60000);
-  if (diffMin <= 0) return "Départ imminent";
-  if (diffMin < 60) return `Dans ${diffMin} min`;
+  if (diffMin <= 0) return t("departingNow");
+  if (diffMin < 60) return `${t("inTime")} ${diffMin} min`;
   const h = Math.floor(diffMin / 60);
   const m = diffMin % 60;
-  return `Dans ${h}h${String(m).padStart(2, "0")}`;
+  return `${t("inTime")} ${h}h${String(m).padStart(2, "0")}`;
 }
 
 function shortStationName(name) {
@@ -466,13 +657,13 @@ function createStatusBadge(train) {
   const badge = el("span", "status-badge");
   if (train.status === "cancelled") {
     badge.classList.add("status-badge--cancelled");
-    badge.textContent = "Supprimé";
+    badge.textContent = t("cancelled");
   } else if (train.status === "delayed") {
     badge.classList.add("status-badge--delay");
-    badge.textContent = train.delayMinutes > 0 ? `Retard +${train.delayMinutes} min` : "Retardé";
+    badge.textContent = train.delayMinutes > 0 ? `${t("delayedPlus")}${train.delayMinutes} min` : t("delayed");
   } else {
     badge.classList.add("status-badge--ok");
-    badge.textContent = "À l'heure";
+    badge.textContent = t("onTime");
   }
   return badge;
 }
@@ -486,11 +677,11 @@ function renderHero(trains) {
 
   const top = el("div", "hero-card__top");
   top.append(
-    el("span", "hero-card__label", "Prochain train"),
+    el("span", "hero-card__label", t("nextTrain")),
     el(
       "span",
       "countdown",
-      nextTrain.status === "cancelled" ? "Train supprimé" : formatCountdown(nextTrain.dep)
+      nextTrain.status === "cancelled" ? t("trainCancelled") : formatCountdown(nextTrain.dep)
     )
   );
 
@@ -514,8 +705,7 @@ function renderHero(trains) {
   metaLeft.style.gap = "0.45rem";
   metaLeft.append(el("span", "train-num", `${nextTrain.mode} ${nextTrain.trainNumber}`));
   if (nextTrain.platform) {
-    const platPrefix = state.network === "UK" ? "Platform" : "Voie";
-    metaLeft.append(el("span", "platform-badge", `${platPrefix} ${nextTrain.platform}`));
+    metaLeft.append(el("span", "platform-badge", `${t("platform")} ${nextTrain.platform}`));
   }
   meta.append(metaLeft, createStatusBadge(nextTrain));
 
@@ -540,7 +730,7 @@ function renderList(trains) {
 
   if (!trains.length) {
     els.trainsList.append(
-      el("div", "empty-state", "Aucun TER direct trouvé pour cet horaire. Essayez un autre créneau.")
+      el("div", "empty-state", t("noTrains"))
     );
     return;
   }
@@ -571,7 +761,7 @@ function renderList(trains) {
     const sub = el("div", "train-card__sub");
     sub.append(el("span", "train-num", `${train.mode} ${train.trainNumber}`));
     if (train.direction) {
-      sub.append(el("span", "", `Dir. ${train.direction.split(" (")[0]}`));
+      sub.append(el("span", "", `${t("dirPrefix")} ${train.direction.split(" (")[0]}`));
     }
     left.append(times, sub);
 
@@ -629,19 +819,22 @@ function renderStatus() {
   els.dirMrsBdl.querySelector(".direction-tab__to").textContent = shortA;
 
   const timeStr = state.lastUpdated ? formatTime(state.lastUpdated) : "";
-  const liveLabel = state.network === "UK" ? "National Rail UK" : "Temps réel SNCF";
+  const liveLabel = state.network === "UK" ? t("liveUk") : t("liveSncf");
   if (state.sourceMode === "live") {
-    els.statusLine.textContent = `${liveLabel} • MàJ ${timeStr}`;
+    els.statusLine.textContent = `${liveLabel} • ${t("updatedAt")} ${timeStr}`;
     els.demoBanner.hidden = true;
   } else if (state.sourceMode === "cache") {
-    els.statusLine.textContent = `Hors ligne (cache ${timeStr})`;
+    els.statusLine.textContent = `${t("offlineCache")} ${timeStr})`;
     els.demoBanner.hidden = true;
   } else if (state.sourceMode === "demo") {
-    els.statusLine.textContent = `Mode démo • ${timeStr}`;
+    els.statusLine.textContent = `${t("demoMode")} • ${timeStr}`;
     els.demoBanner.hidden = false;
   } else {
-    els.statusLine.textContent = "Chargement…";
+    els.statusLine.textContent = t("loading");
   }
+
+  els.netLogoFr.classList.toggle("is-active", state.network === "FR");
+  els.netLogoUk.classList.toggle("is-active", state.network === "UK");
 
   const isBdlMrs = state.direction === "BDL_MRS";
   els.dirBdlMrs.setAttribute("aria-selected", String(isBdlMrs));
@@ -699,10 +892,35 @@ function setDirection(dir) {
   fetchTrains();
 }
 
+function switchNetwork(net) {
+  if (state.network === net) return;
+  const keys = getNetworkStationKeys(net);
+  state.network = net;
+  state.stationA = loadSavedStation(keys.a, DEFAULT_BY_NETWORK[net].A);
+  state.stationB = loadSavedStation(keys.b, DEFAULT_BY_NETWORK[net].B);
+  state.expandedIds.clear();
+  localStorage.setItem(STORAGE_KEYS.NETWORK, net);
+  fetchTrains();
+}
+
 function initEvents() {
+  els.netLogoFr.addEventListener("click", () => switchNetwork("FR"));
+  els.netLogoUk.addEventListener("click", () => switchNetwork("UK"));
+
+  els.langBtnFr.addEventListener("click", () => {
+    localStorage.setItem(STORAGE_KEYS.LANG, "fr");
+    applyLanguage("fr");
+    render();
+  });
+  els.langBtnEn.addEventListener("click", () => {
+    localStorage.setItem(STORAGE_KEYS.LANG, "en");
+    applyLanguage("en");
+    render();
+  });
+
   els.geolocBtn.addEventListener("click", () => {
     if (!navigator.geolocation) {
-      els.statusLine.textContent = "Géolocalisation non supportée";
+      els.statusLine.textContent = t("geolocUnsupported");
       return;
     }
     state.geolocEnabled = !state.geolocEnabled;
@@ -823,7 +1041,7 @@ function initEvents() {
 
       if (!items.length) {
         if (query.length >= 2) {
-          listEl.append(el("li", "autocomplete__empty", "Aucune gare trouvée"));
+          listEl.append(el("li", "autocomplete__empty", t("noStationFound")));
           listEl.hidden = false;
           inputEl.setAttribute("aria-expanded", "true");
         } else {
@@ -1032,6 +1250,7 @@ function registerServiceWorker() {
 }
 
 applyTheme(getSettings().theme);
+applyLanguage(state.lang);
 initEvents();
 registerServiceWorker();
 fetchTrains();

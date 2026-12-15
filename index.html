@@ -29,6 +29,14 @@
           </div>
         </div>
         <div class="top-bar__actions">
+          <div class="network-logos" role="group" aria-label="Réseau ferroviaire">
+            <button type="button" class="net-logo-btn" id="net-logo-fr" data-net="FR" title="SNCF (France)">
+              <img src="./icons/sncf.png" alt="SNCF">
+            </button>
+            <button type="button" class="net-logo-btn" id="net-logo-uk" data-net="UK" title="National Rail (UK)">
+              <img src="./icons/national-rail.png" alt="National Rail">
+            </button>
+          </div>
           <button type="button" class="geoloc-btn" id="geoloc-btn" aria-pressed="false" title="Basculer automatiquement le sens selon votre position">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
@@ -70,14 +78,14 @@
 
     <main class="main-content">
       <section class="banner banner--demo" id="demo-banner" hidden>
-        <div class="banner__text">
+        <div class="banner__text" id="demo-banner-text">
           <strong>Mode démonstration</strong> — Horaires d'exemple. Ajoutez votre clé API dans les Réglages pour les données temps réel.
         </div>
         <button type="button" class="banner__cta" id="open-settings-from-banner">Configurer</button>
       </section>
 
       <section class="banner banner--install" id="install-banner" hidden>
-        <div class="banner__text">
+        <div class="banner__text" id="install-banner-text">
           <strong>Installer l'app</strong> — Accès direct depuis l'écran d'accueil.
         </div>
         <div class="banner__actions">
@@ -88,7 +96,7 @@
 
       <section class="time-controls" aria-label="Filtres horaires">
         <div class="chip-group" role="group" aria-label="Heure de départ">
-          <button type="button" class="chip is-active" data-offset="0">Maintenant</button>
+          <button type="button" class="chip is-active" data-offset="0" id="chip-now">Maintenant</button>
           <button type="button" class="chip" data-offset="60">+1 h</button>
           <button type="button" class="chip" data-offset="180">+3 h</button>
           <button type="button" class="chip" id="custom-time-btn">Heure…</button>
@@ -121,15 +129,42 @@
 
       <div class="dialog__body">
         <div class="field">
-          <label for="network-select">Réseau ferroviaire</label>
+          <label id="lang-label">Langue / Language</label>
+          <div class="lang-switch" role="group" aria-labelledby="lang-label">
+            <button type="button" class="lang-btn" id="lang-btn-fr" data-lang="fr" aria-pressed="true">
+              <svg viewBox="0 0 30 20" width="22" height="15" aria-hidden="true">
+                <rect width="10" height="20" fill="#002395"/>
+                <rect x="10" width="10" height="20" fill="#ffffff"/>
+                <rect x="20" width="10" height="20" fill="#ed2939"/>
+              </svg>
+              <span>Français</span>
+            </button>
+            <button type="button" class="lang-btn" id="lang-btn-en" data-lang="en" aria-pressed="false">
+              <svg viewBox="0 0 60 30" width="22" height="15" aria-hidden="true">
+                <clipPath id="uk-clip"><rect width="60" height="30"/></clipPath>
+                <g clip-path="url(#uk-clip)">
+                  <rect width="60" height="30" fill="#012169"/>
+                  <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>
+                  <path d="M0,0 L60,30 M60,0 L0,30" stroke="#C8102E" stroke-width="3"/>
+                  <path d="M30,0 v30 M0,15 h60" stroke="#fff" stroke-width="10"/>
+                  <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" stroke-width="6"/>
+                </g>
+              </svg>
+              <span>English</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="network-select" id="label-network">Réseau ferroviaire</label>
           <select id="network-select">
-            <option value="FR">🇫🇷 France (SNCF — sans clé)</option>
-            <option value="UK">🇬🇧 Royaume-Uni (National Rail)</option>
+            <option value="FR" id="opt-net-fr">🇫🇷 France (SNCF — sans clé)</option>
+            <option value="UK" id="opt-net-uk">🇬🇧 Royaume-Uni (National Rail)</option>
           </select>
         </div>
 
         <div class="field">
-          <label for="station-a-input">Gare A (trajet aller)</label>
+          <label for="station-a-input" id="label-station-a">Gare A (trajet aller)</label>
           <div class="autocomplete">
             <div class="field__row">
               <input type="text" id="station-a-input" placeholder="Tapez les premières lettres (ex : Bandol)" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="station-a-list">
@@ -140,53 +175,53 @@
         </div>
 
         <div class="field">
-          <label for="station-b-input">Gare B (trajet retour)</label>
+          <label for="station-b-input" id="label-station-b">Gare B (trajet retour)</label>
           <div class="autocomplete">
             <input type="text" id="station-b-input" placeholder="Tapez les premières lettres (ex : Marseille)" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="station-b-list">
             <ul id="station-b-list" class="autocomplete__list" role="listbox" hidden></ul>
           </div>
-          <p class="field__help">
-            Tapez les premières lettres d'une gare SNCF puis choisissez dans la liste.
+          <p class="field__help" id="help-stations">
+            Tapez les premières lettres d'une gare puis choisissez dans la liste.
           </p>
         </div>
 
         <div class="field">
-          <label for="uk-key-input">Clé API UK (Rail Data Marketplace)</label>
+          <label for="uk-key-input" id="label-uk-key">Clé API UK (Rail Data Marketplace)</label>
           <input type="password" id="uk-key-input" placeholder="Consumer Key National Rail" autocomplete="off">
-          <p class="field__help">
+          <p class="field__help" id="help-uk-key">
             Nécessaire uniquement pour le réseau <strong>🇬🇧 Royaume-Uni</strong> (onglet <em>API access → Consumer key</em> sur raildata.org.uk).
           </p>
         </div>
 
         <div class="field">
-          <label for="sncf-token-input">Clé API SNCF (optionnelle)</label>
+          <label for="sncf-token-input" id="label-sncf-key">Clé API SNCF (optionnelle)</label>
           <input type="password" id="sncf-token-input" placeholder="Laissez vide pour le mode Open Data sans clé" autocomplete="off">
-          <p class="field__help">
+          <p class="field__help" id="help-sncf-key">
             Par défaut, l'application utilise gratuitement et <strong>sans clé</strong> les flux officiels SNCF Open Data (GTFS + GTFS-RT via <code>transport.data.gouv.fr</code>).
           </p>
         </div>
 
         <div class="field">
-          <label for="proxy-url-input">Point d'accès API</label>
+          <label for="proxy-url-input" id="label-proxy-url">Point d'accès API</label>
           <input type="text" id="proxy-url-input" placeholder="/api/sncf" autocomplete="off">
-          <p class="field__help">
+          <p class="field__help" id="help-proxy-url">
             Par défaut <code>/api/sncf</code> (proxy local <code>server.py</code> ou serverless).
           </p>
         </div>
 
         <div class="field">
-          <label for="theme-select">Thème</label>
+          <label for="theme-select" id="label-theme">Thème</label>
           <select id="theme-select">
-            <option value="auto">Automatique (système)</option>
-            <option value="light">Clair (plein soleil)</option>
-            <option value="dark">Sombre</option>
+            <option value="auto" id="opt-theme-auto">Automatique (système)</option>
+            <option value="light" id="opt-theme-light">Clair (plein soleil)</option>
+            <option value="dark" id="opt-theme-dark">Sombre</option>
           </select>
         </div>
       </div>
 
       <div class="dialog__footer">
         <button type="button" class="btn-secondary" id="clear-cache-btn">Vider le cache</button>
-        <button type="submit" class="btn-primary">Enregistrer</button>
+        <button type="submit" class="btn-primary" id="save-settings-btn">Enregistrer</button>
       </div>
     </form>
   </dialog>
