@@ -86,7 +86,9 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             return
 
         if subpath == "journeys":
-            api_key = self.headers.get("X-Uk-Rail-Key", "").strip() or load_env_value("UK_RAIL_API_KEY")
+            client_key = self.headers.get("X-Uk-Rail-Key", "").strip()
+            env_key = load_env_value("UK_RAIL_API_KEY")
+            api_key = client_key or env_key
             if not api_key:
                 self.send_json(200, {"demo": True, "message": "Aucune clé API UK configurée."})
                 return
@@ -95,7 +97,13 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             offset = int(qs.get("offset", ["0"])[0])
             count = int(qs.get("count", ["12"])[0])
             try:
-                payload = uk_rail_service.get_journeys(from_id, to_id, api_key, offset, count)
+                try:
+                    payload = uk_rail_service.get_journeys(from_id, to_id, api_key, offset, count)
+                except urllib.error.HTTPError as exc:
+                    if exc.code in (401, 403) and client_key and env_key and client_key != env_key:
+                        payload = uk_rail_service.get_journeys(from_id, to_id, env_key, offset, count)
+                    else:
+                        raise
                 self.send_json(200, payload)
             except urllib.error.HTTPError as exc:
                 err_body = exc.read() or json.dumps({"error": str(exc)}).encode("utf-8")
