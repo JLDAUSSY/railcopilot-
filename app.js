@@ -668,26 +668,6 @@ function createStatusBadge(train) {
   return badge;
 }
 
-function getTrainPhotoSrc(train) {
-  const mode = `${train.mode || ""} ${train.trainNumber || ""}`.toLowerCase();
-
-  if (mode.includes("tgv") || mode.includes("inoui") || mode.includes("ouigo") || mode.includes("eurostar")) {
-    return "./icons/train-tgv.jpg";
-  }
-
-  if (state.network === "UK") {
-    if (mode.includes("elizabeth") || mode.includes("overground") || mode.includes("thameslink")) {
-      return "./icons/train-uk-elizabeth.jpg";
-    }
-    if (mode.includes("great western") || mode.includes("lner") || mode.includes("avanti")) {
-      return "./icons/train-uk-iet.jpg";
-    }
-    return "./icons/train-uk-swr.jpg";
-  }
-
-  return "./icons/train-ter.jpg";
-}
-
 function renderHero(trains) {
   els.heroSection.replaceChildren();
   const nextTrain = trains.find((t) => t.status !== "cancelled") || trains[0];
@@ -717,16 +697,7 @@ function renderHero(trains) {
   }
   pair.append(depEl, el("span", "time-arrow", "→"), el("span", "time-arrival", formatTime(nextTrain.arr)));
 
-  const trainArt = el("div", "hero-card__train-art");
-  trainArt.setAttribute("aria-hidden", "true");
-  const trainImg = document.createElement("img");
-  trainImg.className = "hero-card__train-img";
-  trainImg.src = getTrainPhotoSrc(nextTrain);
-  trainImg.alt = "";
-  trainImg.loading = "eager";
-  trainArt.append(trainImg);
-
-  timesRow.append(pair, trainArt, el("span", "duration-pill", formatDuration(nextTrain.duration)));
+  timesRow.append(pair, el("span", "duration-pill", formatDuration(nextTrain.duration)));
 
   const meta = el("div", "hero-card__meta");
   const metaLeft = el("div", "hero-card__meta-left");
