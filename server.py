@@ -60,6 +60,9 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/healthz":
+            self.send_json(200, {"ok": True})
+            return
         if parsed.path == "/api/push/vapid-public-key":
             keys = push_service.get_vapid_keys()
             if not keys:
