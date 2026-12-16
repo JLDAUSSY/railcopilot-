@@ -858,6 +858,28 @@ function urlBase64ToUint8Array(base64String) {
   return out;
 }
 
+async function ensureFreshPushSubscription(publicKey) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  const savedKey = localStorage.getItem("railcopilot_vapid_pub") || "";
+  if (sub && savedKey !== publicKey) {
+    try {
+      await sub.unsubscribe();
+    } catch {
+      // Ignore
+    }
+    sub = null;
+  }
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey)
+    });
+    localStorage.setItem("railcopilot_vapid_pub", publicKey);
+  }
+  return sub;
+}
+
 async function subscribeServerPush(train) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
   try {
@@ -866,14 +888,7 @@ async function subscribeServerPush(train) {
     const { available, publicKey } = await res.json();
     if (!available || !publicKey) return;
 
-    const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey)
-      });
-    }
+    const sub = await ensureFreshPushSubscription(publicKey);
 
     const { from, to } = getRouteEndpoints();
     const { ukKey } = getSettings();
@@ -1545,14 +1560,7 @@ function initEvents() {
         els.pushTestStatus.textContent = "Serveur Push non disponible (pywebpush).";
         return;
       }
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey)
-        });
-      }
+      const sub = await ensureFreshPushSubscription(publicKey);
       const testRes = await fetch("/api/push/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
