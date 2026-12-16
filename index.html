@@ -130,7 +130,7 @@
       </section>
     </main>
 
-    <footer class="app-footer">RailCoPilot • v1.7 (16/12/2026)</footer>
+    <footer class="app-footer">RailCoPilot • v1.8 (16/12/2026)</footer>
   </div>
 
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
@@ -233,9 +233,11 @@
       </div>
 
       <div class="dialog__footer">
+        <button type="button" class="btn-secondary" id="test-push-btn">🔔 Tester Push</button>
         <button type="button" class="btn-secondary" id="clear-cache-btn">Vider le cache</button>
         <button type="submit" class="btn-primary" id="save-settings-btn">Enregistrer</button>
       </div>
+      <p class="field__help" id="push-test-status" style="padding: 0 1.15rem 0.85rem; margin: 0;" hidden></p>
     </form>
   </dialog>
 

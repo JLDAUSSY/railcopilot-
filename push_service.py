@@ -151,6 +151,34 @@ def _send_push(subscription: dict, title: str, body: str) -> bool:
         return True
 
 
+def send_test_push(subscription: dict, lang: str = "fr") -> tuple[bool, str]:
+    if not HAS_WEBPUSH:
+        return False, "pywebpush non installé sur le serveur"
+    endpoint = (subscription or {}).get("endpoint", "").strip()
+    if not endpoint:
+        return False, "Abonnement Push vide"
+    keys = get_vapid_keys()
+    if not keys:
+        return False, "Clés VAPID indisponibles"
+    title = "RailCoPilot • Test Push"
+    body = (
+        "Alert, vibration and Push notifications work!"
+        if lang == "en"
+        else "Alerte, vibration et notification Push opérationnelles !"
+    )
+    try:
+        webpush(
+            subscription_info=subscription,
+            data=json.dumps({"title": title, "body": body}, ensure_ascii=False),
+            vapid_private_key=keys["private"],
+            vapid_claims={"sub": "mailto:contact@jldapps.local"},
+            ttl=60,
+        )
+        return True, "OK"
+    except Exception as exc:
+        return False, str(exc)
+
+
 def _extract_train_state(journey: dict) -> dict:
     sec = (journey.get("sections") or [{}])[0]
     info = sec.get("display_informations") or {}

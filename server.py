@@ -80,7 +80,7 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urlparse(self.path)
-        if parsed.path not in ("/api/push/subscribe", "/api/push/unsubscribe"):
+        if parsed.path not in ("/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test"):
             self.send_json(404, {"error": "Endpoint inconnu"})
             return
         try:
@@ -89,6 +89,11 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             data = json.loads(raw.decode("utf-8"))
         except Exception:
             self.send_json(400, {"error": "JSON invalide"})
+            return
+
+        if parsed.path == "/api/push/test":
+            ok, msg = push_service.send_test_push(data.get("subscription"), data.get("lang", "fr"))
+            self.send_json(200, {"ok": ok, "message": msg})
             return
 
         if parsed.path == "/api/push/subscribe":

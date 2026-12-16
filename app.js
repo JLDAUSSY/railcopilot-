@@ -130,6 +130,8 @@ const els = {
   optThemeAuto: document.getElementById("opt-theme-auto"),
   optThemeLight: document.getElementById("opt-theme-light"),
   optThemeDark: document.getElementById("opt-theme-dark"),
+  testPushBtn: document.getElementById("test-push-btn"),
+  pushTestStatus: document.getElementById("push-test-status"),
   clearCacheBtn: document.getElementById("clear-cache-btn"),
   saveSettingsBtn: document.getElementById("save-settings-btn")
 };
@@ -196,7 +198,11 @@ const I18N = {
     notifDelayTitle: "Retard détecté",
     notifCancelTitle: "Train supprimé",
     wakeTitle: "Réveil du serveur en cours…",
-    wakeSubtitle: "Dernier trajet affiché en attendant (~30 s max)."
+    wakeSubtitle: "Dernier trajet affiché en attendant (~30 s max).",
+    testPushBtn: "🔔 Tester Push",
+    testPushOk: "✓ Bip, vibration et Push envoyés par le serveur !",
+    testPushDenied: "Permission notifications refusée dans le navigateur.",
+    testPushNoSw: "Web Push non disponible sur ce navigateur."
   },
   en: {
     liveSncf: "Live SNCF",
@@ -259,7 +265,11 @@ const I18N = {
     notifDelayTitle: "Delay detected",
     notifCancelTitle: "Train cancelled",
     wakeTitle: "Waking up server…",
-    wakeSubtitle: "Showing last trip while waiting (~30 s max)."
+    wakeSubtitle: "Showing last trip while waiting (~30 s max).",
+    testPushBtn: "🔔 Test Push",
+    testPushOk: "✓ Beep, vibration and Push sent by server!",
+    testPushDenied: "Notification permission denied in browser.",
+    testPushNoSw: "Web Push not available in this browser."
   }
 };
 
@@ -309,6 +319,7 @@ function applyLanguage(lang) {
   els.optThemeDark.textContent = t("themeDark");
   els.clearCacheBtn.textContent = t("clearCache");
   els.saveSettingsBtn.textContent = t("save");
+  els.testPushBtn.textContent = t("testPushBtn");
   els.wakeTitle.textContent = t("wakeTitle");
   els.wakeSubtitle.textContent = t("wakeSubtitle");
 }
@@ -1503,6 +1514,55 @@ function initEvents() {
     localStorage.removeItem(STORAGE_KEYS.CACHE_PREFIX + "MRS_BDL");
     els.settingsDialog.close();
     fetchTrains();
+  });
+
+  els.testPushBtn.addEventListener("click", async () => {
+    els.pushTestStatus.hidden = false;
+    els.pushTestStatus.textContent = "…";
+    triggerTrainAlert("RailCoPilot", "Test bip & vibration");
+
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      els.pushTestStatus.textContent = t("testPushNoSw");
+      return;
+    }
+
+    if (Notification.permission === "default") {
+      try {
+        await Notification.requestPermission();
+      } catch {
+        // Ignore
+      }
+    }
+    if (Notification.permission !== "granted") {
+      els.pushTestStatus.textContent = t("testPushDenied");
+      return;
+    }
+
+    try {
+      const keyRes = await fetch("/api/push/vapid-public-key");
+      const { available, publicKey } = await keyRes.json();
+      if (!available || !publicKey) {
+        els.pushTestStatus.textContent = "Serveur Push non disponible (pywebpush).";
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey)
+        });
+      }
+      const testRes = await fetch("/api/push/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: sub.toJSON(), lang: state.lang })
+      });
+      const result = await testRes.json();
+      els.pushTestStatus.textContent = result.ok ? t("testPushOk") : `Erreur Push : ${result.message}`;
+    } catch (err) {
+      els.pushTestStatus.textContent = `Erreur Push : ${err.message}`;
+    }
   });
 
   window.addEventListener("beforeinstallprompt", (e) => {
