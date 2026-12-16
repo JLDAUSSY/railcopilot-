@@ -1,1 +1,1 @@
-# Aucune dépendance externe requise : server.py utilise uniquement la bibliothèque standard Python 3.
+pywebpush>=2.0.0

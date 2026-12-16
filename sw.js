@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v11";
+const CACHE_NAME = "railcopilot-v12";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -55,5 +55,36 @@ self.addEventListener("fetch", (event) => {
         return response;
       })
       .catch(() => caches.match(event.request))
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { title: "RailCoPilot", body: event.data ? event.data.text() : "" };
+  }
+  const title = data.title || "RailCoPilot";
+  const options = {
+    body: data.body || "",
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    vibrate: [180, 80, 180],
+    tag: "railcopilot-watch",
+    renotify: true
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow("./");
+    })
   );
 });

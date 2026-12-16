@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import gtfs_service
+import push_service
 import uk_rail_service
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -59,6 +60,13 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
+        if parsed.path == "/api/push/vapid-public-key":
+            keys = push_service.get_vapid_keys()
+            if not keys:
+                self.send_json(200, {"available": False, "publicKey": ""})
+            else:
+                self.send_json(200, {"available": True, "publicKey": keys["public"]})
+            return
         if parsed.path.startswith("/api/sncf/"):
             self.handle_sncf_proxy(parsed)
             return
@@ -66,6 +74,30 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             self.handle_uk_proxy(parsed)
             return
         super().do_GET()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path not in ("/api/push/subscribe", "/api/push/unsubscribe"):
+            self.send_json(404, {"error": "Endpoint inconnu"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(min(length, 65536))
+            data = json.loads(raw.decode("utf-8"))
+        except Exception:
+            self.send_json(400, {"error": "JSON invalide"})
+            return
+
+        if parsed.path == "/api/push/subscribe":
+            uk_key = self.headers.get("X-Uk-Rail-Key", "").strip()
+            ok = push_service.subscribe(data.get("subscription"), data.get("watch") or {}, uk_key)
+            self.send_json(200, {"ok": ok})
+            return
+
+        if parsed.path == "/api/push/unsubscribe":
+            push_service.unsubscribe(data.get("endpoint", ""))
+            self.send_json(200, {"ok": True})
+            return
 
     def handle_uk_proxy(self, parsed):
         subpath = parsed.path[len("/api/uk/"):].lstrip("/")
@@ -214,6 +246,7 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
 
 
 def main():
+    push_service.ensure_watcher_started()
     port = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8080))
     server = ThreadingHTTPServer(("0.0.0.0", port), PwaProxyHandler)
     print(f"PWA TER Bandol <-> Marseille disponible sur http://localhost:{port}")

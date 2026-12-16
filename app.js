@@ -751,6 +751,79 @@ function checkWatchedTrainChanges() {
   };
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    out[i] = raw.charCodeAt(i);
+  }
+  return out;
+}
+
+async function subscribeServerPush(train) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  try {
+    const res = await fetch("/api/push/vapid-public-key");
+    if (!res.ok) return;
+    const { available, publicKey } = await res.json();
+    if (!available || !publicKey) return;
+
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey)
+      });
+    }
+
+    const { from, to } = getRouteEndpoints();
+    const { ukKey } = getSettings();
+    const headers = { "Content-Type": "application/json" };
+    if (ukKey) headers["X-Uk-Rail-Key"] = ukKey;
+
+    await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        watch: {
+          network: state.network,
+          from_id: from.id,
+          to_id: to.id,
+          train_id: train.id,
+          train_num: train.trainNumber,
+          train_label: `${train.mode} ${train.trainNumber}`.trim(),
+          status: train.status,
+          delay_minutes: train.delayMinutes,
+          platform: train.platform,
+          lang: state.lang
+        }
+      })
+    });
+  } catch {
+    // Fallback sur le suivi in-page si Push indisponible
+  }
+}
+
+async function unsubscribeServerPush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    await fetch("/api/push/unsubscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint })
+    });
+  } catch {
+    // Ignore
+  }
+}
+
 function renderHero(trains) {
   els.heroSection.replaceChildren();
   const nextTrain = trains.find((t) => t.status !== "cancelled") || trains[0];
@@ -765,6 +838,7 @@ function renderHero(trains) {
   watchBtn.addEventListener("click", async () => {
     if (isWatching) {
       state.watchedTrain = null;
+      unsubscribeServerPush();
       renderHero(state.trains);
       return;
     }
@@ -782,6 +856,7 @@ function renderHero(trains) {
       delayMinutes: nextTrain.delayMinutes,
       platform: nextTrain.platform
     };
+    subscribeServerPush(nextTrain);
     renderHero(state.trains);
   });
 
