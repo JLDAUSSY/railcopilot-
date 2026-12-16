@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v12";
+const CACHE_NAME = "railcopilot-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,7 +9,10 @@ const APP_SHELL = [
   "./icons/icon-512.png",
   "./icons/jld-logo.png",
   "./icons/sncf.png",
-  "./icons/national-rail.png"
+  "./icons/national-rail.png",
+  "./icons/vis-ter.png",
+  "./icons/vis-tgv.png",
+  "./icons/vis-swr.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -70,9 +73,10 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     icon: "./icons/icon-192.png",
     badge: "./icons/icon-192.png",
-    vibrate: [180, 80, 180],
+    vibrate: [250, 100, 250, 100, 300],
     tag: "railcopilot-watch",
-    renotify: true
+    renotify: true,
+    requireInteraction: true
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });

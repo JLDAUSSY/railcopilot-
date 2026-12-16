@@ -69,6 +69,10 @@ const els = {
   statusLine: document.getElementById("status-line"),
   netLogoFr: document.getElementById("net-logo-fr"),
   netLogoUk: document.getElementById("net-logo-uk"),
+  wakeBanner: document.getElementById("wake-banner"),
+  wakeTitle: document.getElementById("wake-title"),
+  wakeSubtitle: document.getElementById("wake-subtitle"),
+  ledChrono: document.getElementById("led-chrono"),
   geolocBtn: document.getElementById("geoloc-btn"),
   geolocLabel: document.getElementById("geoloc-label"),
   refreshBtn: document.getElementById("refresh-btn"),
@@ -190,7 +194,9 @@ const I18N = {
     watchingBtn: "🔔 Suivi actif",
     notifPlatformTitle: "Voie attribuée",
     notifDelayTitle: "Retard détecté",
-    notifCancelTitle: "Train supprimé"
+    notifCancelTitle: "Train supprimé",
+    wakeTitle: "Réveil du serveur en cours…",
+    wakeSubtitle: "Dernier trajet affiché en attendant (~30 s max)."
   },
   en: {
     liveSncf: "Live SNCF",
@@ -251,7 +257,9 @@ const I18N = {
     watchingBtn: "🔔 Watching",
     notifPlatformTitle: "Platform assigned",
     notifDelayTitle: "Delay detected",
-    notifCancelTitle: "Train cancelled"
+    notifCancelTitle: "Train cancelled",
+    wakeTitle: "Waking up server…",
+    wakeSubtitle: "Showing last trip while waiting (~30 s max)."
   }
 };
 
@@ -301,6 +309,8 @@ function applyLanguage(lang) {
   els.optThemeDark.textContent = t("themeDark");
   els.clearCacheBtn.textContent = t("clearCache");
   els.saveSettingsBtn.textContent = t("save");
+  els.wakeTitle.textContent = t("wakeTitle");
+  els.wakeSubtitle.textContent = t("wakeSubtitle");
 }
 
 function getSettings() {
@@ -462,6 +472,7 @@ function parseSncfJourneys(data) {
       trainNumber,
       direction,
       platform: info.platform || "",
+      hall: info.hall || "",
       dep,
       arr,
       baseDep,
@@ -576,11 +587,77 @@ function loadCache() {
   }
 }
 
+const SEG_MAP = {
+  "0": [1, 1, 1, 1, 1, 1, 0],
+  "1": [0, 1, 1, 0, 0, 0, 0],
+  "2": [1, 1, 0, 1, 1, 0, 1],
+  "3": [1, 1, 1, 1, 0, 0, 1],
+  "4": [0, 1, 1, 0, 0, 1, 1],
+  "5": [1, 0, 1, 1, 0, 1, 1],
+  "6": [1, 0, 1, 1, 1, 1, 1],
+  "7": [1, 1, 1, 0, 0, 0, 0],
+  "8": [1, 1, 1, 1, 1, 1, 1],
+  "9": [1, 1, 1, 1, 0, 1, 1]
+};
+
+function renderLedDigit(char, withDot) {
+  const segs = SEG_MAP[char] || SEG_MAP["0"];
+  const paths = [
+    "M5,3 L17,3 L15,6 L7,6 Z",
+    "M18,4 L20,6 L20,17 L18,19 L16,17 L16,6 Z",
+    "M18,21 L20,23 L20,34 L18,36 L16,34 L16,23 Z",
+    "M5,37 L17,37 L15,34 L7,34 Z",
+    "M4,21 L6,23 L6,34 L4,36 L2,34 L2,23 Z",
+    "M4,4 L6,6 L6,17 L4,19 L2,17 L2,6 Z",
+    "M5,20 L7,18 L15,18 L17,20 L15,22 L7,22 Z"
+  ];
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 40");
+  svg.classList.add("led-digit");
+  paths.forEach((d, i) => {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", d);
+    p.classList.add("led-seg");
+    if (segs[i]) p.classList.add("on");
+    svg.appendChild(p);
+  });
+  const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  dot.setAttribute("cx", "22");
+  dot.setAttribute("cy", "36");
+  dot.setAttribute("r", "1.8");
+  dot.classList.add("led-seg");
+  if (withDot) dot.classList.add("on");
+  svg.appendChild(dot);
+  return svg;
+}
+
+function updateLedChrono(elapsedMs) {
+  const totalCs = Math.min(9999, Math.floor(elapsedMs / 10));
+  const sec = String(Math.floor(totalCs / 100)).padStart(2, "0");
+  const cs = String(totalCs % 100).padStart(2, "0");
+  els.ledChrono.replaceChildren(
+    renderLedDigit(sec[0], false),
+    renderLedDigit(sec[1], true),
+    renderLedDigit(cs[0], false),
+    renderLedDigit(cs[1], false)
+  );
+}
+
 async function fetchTrains() {
   els.refreshBtn.classList.add("is-spinning");
   const { from, to } = getRouteEndpoints();
   const queryDate = getQueryDate();
   const { token, ukKey, proxyUrl } = getSettings();
+
+  const startedAt = performance.now();
+  let wakeInterval = null;
+  const wakeDelayTimer = setTimeout(() => {
+    els.wakeBanner.hidden = false;
+    updateLedChrono(performance.now() - startedAt);
+    wakeInterval = setInterval(() => {
+      updateLedChrono(performance.now() - startedAt);
+    }, 50);
+  }, 1500);
 
   let url = "";
   const headers = {};
@@ -618,7 +695,6 @@ async function fetchTrains() {
   try {
     const res = await fetch(url, { headers });
     if (res.status === 401 || res.status === 403 || res.status === 501) {
-      // Missing token on both client and proxy -> show Demo mode
       state.trains = buildDemoTrains();
       state.sourceMode = "demo";
       state.lastUpdated = new Date();
@@ -652,6 +728,9 @@ async function fetchTrains() {
       state.lastUpdated = new Date();
     }
   } finally {
+    clearTimeout(wakeDelayTimer);
+    if (wakeInterval) clearInterval(wakeInterval);
+    els.wakeBanner.hidden = true;
     els.refreshBtn.classList.remove("is-spinning");
     render();
   }
@@ -681,22 +760,27 @@ function createStatusBadge(train) {
 
 function triggerTrainAlert(title, body) {
   if (navigator.vibrate) {
-    navigator.vibrate([140, 80, 140]);
+    navigator.vibrate([250, 100, 250, 100, 300]);
   }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (AudioCtx) {
       const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
+      [
+        { freq: 880, start: 0, dur: 0.18 },
+        { freq: 1175, start: 0.22, dur: 0.26 }
+      ].forEach(({ freq, start, dur }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.35, ctx.currentTime + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + start);
+        osc.stop(ctx.currentTime + start + dur);
+      });
     }
   } catch {
     // Ignore audio context restriction
@@ -706,7 +790,8 @@ function triggerTrainAlert(title, body) {
       new Notification(title, {
         body,
         icon: "./icons/icon-192.png",
-        tag: "railcopilot-watch"
+        tag: "railcopilot-watch",
+        renotify: true
       });
     } catch {
       // Ignore if SW notification required
@@ -888,14 +973,34 @@ function renderHero(trains) {
 
   const meta = el("div", "hero-card__meta");
   const metaLeft = el("div", "hero-card__meta-left");
-  metaLeft.style.display = "flex";
-  metaLeft.style.alignItems = "center";
-  metaLeft.style.gap = "0.45rem";
   metaLeft.append(el("span", "train-num", `${nextTrain.mode} ${nextTrain.trainNumber}`));
-  if (nextTrain.platform) {
-    metaLeft.append(el("span", "platform-badge", `${t("platform")} ${nextTrain.platform}`));
+  const platText =
+    nextTrain.hall && nextTrain.platform
+      ? `Hall ${nextTrain.hall} • ${t("platform")} ${nextTrain.platform}`
+      : nextTrain.hall
+        ? `Hall ${nextTrain.hall} • ${t("platform")} —`
+        : nextTrain.platform
+          ? `${t("platform")} ${nextTrain.platform}`
+          : "";
+  if (platText) {
+    metaLeft.append(el("span", "platform-badge", platText));
   }
-  meta.append(metaLeft, createStatusBadge(nextTrain));
+
+  const midVis = el("div", "hero-card__train-mid");
+  midVis.setAttribute("aria-hidden", "true");
+  const visImg = document.createElement("img");
+  visImg.className = "hero-card__train-vis";
+  const modeStr = `${nextTrain.mode || ""} ${nextTrain.trainNumber || ""}`.toLowerCase();
+  visImg.src =
+    modeStr.includes("tgv") || modeStr.includes("inoui") || modeStr.includes("ouigo")
+      ? "./icons/vis-tgv.png"
+      : state.network === "UK"
+        ? "./icons/vis-swr.png"
+        : "./icons/vis-ter.png";
+  visImg.alt = "";
+  midVis.append(visImg);
+
+  meta.append(metaLeft, midVis, createStatusBadge(nextTrain));
 
   card.append(top, timesRow, meta);
 
@@ -1448,5 +1553,12 @@ applyTheme(getSettings().theme);
 applyLanguage(state.lang);
 initEvents();
 registerServiceWorker();
+const initialCached = loadCache();
+if (initialCached && initialCached.trains.length > 0) {
+  state.trains = initialCached.trains;
+  state.sourceMode = "cache";
+  state.lastUpdated = initialCached.savedAt;
+  render();
+}
 fetchTrains();
 applyGeolocDirection();

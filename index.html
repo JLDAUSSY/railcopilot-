@@ -80,6 +80,14 @@
     </header>
 
     <main class="main-content">
+      <section class="wake-banner" id="wake-banner" hidden aria-live="polite">
+        <div class="wake-banner__text">
+          <strong id="wake-title">Réveil du serveur en cours…</strong>
+          <span id="wake-subtitle">Affichage du dernier trajet en attendant (~30 s max).</span>
+        </div>
+        <div class="led-chrono" id="led-chrono" aria-label="Chronomètre d'attente"></div>
+      </section>
+
       <section class="banner banner--demo" id="demo-banner" hidden>
         <div class="banner__text" id="demo-banner-text">
           <strong>Mode démonstration</strong> — Horaires d'exemple. Ajoutez votre clé API dans les Réglages pour les données temps réel.
@@ -122,7 +130,7 @@
       </section>
     </main>
 
-    <footer class="app-footer">RailCoPilot • v1.6 (16/12/2026)</footer>
+    <footer class="app-footer">RailCoPilot • v1.7 (16/12/2026)</footer>
   </div>
 
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">

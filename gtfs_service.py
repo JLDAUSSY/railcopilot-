@@ -459,7 +459,7 @@ def _fetch_rt_data() -> dict:
     return result
 
 
-def _fetch_siri_platforms(train_nums: list[str], stop_uic: str) -> dict[str, str]:
+def _fetch_siri_platforms(train_nums: list[str], stop_uic: str) -> dict[str, dict]:
     global _SIRI_XML_CACHE, _SIRI_LOADED_AT
     if not train_nums or not stop_uic:
         return {}
@@ -487,9 +487,8 @@ def _fetch_siri_platforms(train_nums: list[str], stop_uic: str) -> dict[str, str
         except Exception:
             return {}
 
-    platforms: dict[str, str] = {}
+    platforms: dict[str, dict] = {}
     for num in train_nums:
-        # Cherche le trajet correspondant au numéro de train dans SIRI ET
         marker = f":{num}:"
         idx = xml_text.find(marker)
         if idx == -1:
@@ -509,10 +508,21 @@ def _fetch_siri_platforms(train_nums: list[str], stop_uic: str) -> dict[str, str
         m = re.search(r"<DeparturePlatformName>([^<]+)</DeparturePlatformName>", call_block)
         if not m:
             m = re.search(r"<ArrivalPlatformName>([^<]+)</ArrivalPlatformName>", call_block)
-        if m:
-            val = m.group(1).strip()
-            if val:
-                platforms[num] = val
+        plat_raw = m.group(1).strip() if m else ""
+
+        hall = ""
+        platform = plat_raw
+        hall_m = re.search(r"Hall\s*([A-Za-z0-9]+)", call_block, re.IGNORECASE)
+        if hall_m:
+            hall = hall_m.group(1).strip()
+            # Si DeparturePlatformName ne contenait que "Hall X", la voie n'est pas encore connue
+            if re.fullmatch(r"Hall\s*[A-Za-z0-9]+", plat_raw, re.IGNORECASE):
+                platform = ""
+            else:
+                platform = re.sub(r"Hall\s*[A-Za-z0-9]+\s*[-–•/]?\s*", "", plat_raw, flags=re.IGNORECASE).strip()
+
+        if hall or platform:
+            platforms[num] = {"hall": hall, "platform": platform}
     return platforms
 
 
@@ -577,7 +587,9 @@ def get_journeys(from_id: str, to_id: str, dt_str: str = "", count: int = 12) ->
 
     for idx, t in enumerate(selected):
         num = t["train_num"]
-        platform = platforms_map.get(num, "")
+        plat_info = platforms_map.get(num, {})
+        platform = plat_info.get("platform", "")
+        hall = plat_info.get("hall", "")
         rt_info = rt["updates"].get(num, {})
         alerts = rt["alerts"].get(num, [])
 
@@ -655,6 +667,7 @@ def get_journeys(from_id: str, to_id: str, dt_str: str = "", count: int = 12) ->
                 "headsign": num,
                 "direction": t["terminus"],
                 "platform": platform,
+                "hall": hall,
             },
             "stop_date_times": stop_date_times,
             "links": links,
