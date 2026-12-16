@@ -1,4 +1,4 @@
-const CACHE_NAME = "railcopilot-v15";
+const CACHE_NAME = "railcopilot-v16";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -73,8 +73,9 @@ self.addEventListener("push", (event) => {
     body: data.body || "",
     icon: "./icons/icon-192.png",
     badge: "./icons/icon-192.png",
-    vibrate: [250, 100, 250, 100, 300],
-    tag: "railcopilot-watch",
+    vibrate: [300, 100, 300, 100, 400],
+    silent: false,
+    tag: "railcopilot-" + Date.now(),
     renotify: true,
     requireInteraction: true
   };
