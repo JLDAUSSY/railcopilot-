@@ -26,6 +26,7 @@ except ImportError:
 
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 VAPID_FILE = CACHE_DIR / "vapid.json"
+VAPID_PEM_FILE = CACHE_DIR / "vapid_private.pem"
 SUBS_FILE = CACHE_DIR / "push_subs.json"
 
 _LOCK = threading.Lock()
@@ -129,15 +130,25 @@ def unsubscribe(endpoint: str) -> None:
             _save_subs()
 
 
-def _send_push(subscription: dict, title: str, body: str) -> bool:
+def _get_vapid_pem_path() -> str | None:
     keys = get_vapid_keys()
     if not keys:
+        return None
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    if not VAPID_PEM_FILE.is_file():
+        VAPID_PEM_FILE.write_text(keys["private"], encoding="utf-8")
+    return str(VAPID_PEM_FILE)
+
+
+def _send_push(subscription: dict, title: str, body: str) -> bool:
+    pem_path = _get_vapid_pem_path()
+    if not pem_path:
         return False
     try:
         webpush(
             subscription_info=subscription,
             data=json.dumps({"title": title, "body": body}, ensure_ascii=False),
-            vapid_private_key=keys["private"],
+            vapid_private_key=pem_path,
             vapid_claims={"sub": "mailto:contact@jldapps.local"},
             ttl=300,
         )
@@ -157,8 +168,8 @@ def send_test_push(subscription: dict, lang: str = "fr") -> tuple[bool, str]:
     endpoint = (subscription or {}).get("endpoint", "").strip()
     if not endpoint:
         return False, "Abonnement Push vide"
-    keys = get_vapid_keys()
-    if not keys:
+    pem_path = _get_vapid_pem_path()
+    if not pem_path:
         return False, "Clés VAPID indisponibles"
     title = "RailCoPilot • Test Push"
     body = (
@@ -170,7 +181,7 @@ def send_test_push(subscription: dict, lang: str = "fr") -> tuple[bool, str]:
         webpush(
             subscription_info=subscription,
             data=json.dumps({"title": title, "body": body}, ensure_ascii=False),
-            vapid_private_key=keys["private"],
+            vapid_private_key=pem_path,
             vapid_claims={"sub": "mailto:contact@jldapps.local"},
             ttl=60,
         )
