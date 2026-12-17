@@ -140,8 +140,10 @@ const els = {
   closeMapBtn: document.getElementById("close-map-btn"),
   mapTabFrom: document.getElementById("map-tab-from"),
   mapTabTo: document.getElementById("map-tab-to"),
+  mapPlatforms: document.getElementById("map-platforms"),
   stationMapFrame: document.getElementById("station-map-frame"),
   mapOfficialLink: document.getElementById("map-official-link"),
+  mapOrmLink: document.getElementById("map-orm-link"),
   mapOsmLink: document.getElementById("map-osm-link")
 };
 
@@ -215,7 +217,10 @@ const I18N = {
     mapBtn: "🗺️ Plan",
     mapTitle: "Plan des quais",
     mapOfficial: "Plan officiel",
-    mapOpenFull: "Ouvrir en grand"
+    mapOpenFull: "Ouvrir en grand",
+    mapPlatformsLoading: "Recherche des quais OSM…",
+    mapPlatformsFound: "Quais OSM :",
+    mapPlatformsNone: "N° de quais non renseignés sur OSM pour cette gare (voir OpenRailwayMap / Plan officiel)."
   },
   en: {
     liveSncf: "Live SNCF",
@@ -286,7 +291,10 @@ const I18N = {
     mapBtn: "🗺️ Map",
     mapTitle: "Platform map",
     mapOfficial: "Official map",
-    mapOpenFull: "Open full map"
+    mapOpenFull: "Open full map",
+    mapPlatformsLoading: "Looking up OSM platforms…",
+    mapPlatformsFound: "OSM platforms:",
+    mapPlatformsNone: "Platform numbers not mapped in OSM for this station (try OpenRailwayMap / Official map)."
   }
 };
 
@@ -1554,7 +1562,76 @@ function initEvents() {
 
   els.closeMapBtn.addEventListener("click", () => els.mapDialog.close());
 
+  function toSncfStationSlug(name) {
+    return String(name || "")
+      .replace(/\s*\([^)]*\)\s*$/i, "")
+      .replace(/^gare\s+(de\s+|d['’])/i, "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/['’]/g, "-")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  const stationPlatformsCache = new Map();
+  let latestMapReqId = 0;
+
+  async function fetchStationPlatforms(lat, lon) {
+    const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+    if (stationPlatformsCache.has(key)) return stationPlatformsCache.get(key);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const q = `[out:json][timeout:6];(node(around:220,${lat},${lon})["railway"="platform"];way(around:220,${lat},${lon})["railway"="platform"];way(around:220,${lat},${lon})["public_transport"="platform"];relation(around:220,${lat},${lon})["public_transport"="platform"];);out tags;`;
+      const res = await fetch(
+        `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(q)}`,
+        { signal: ctrl.signal }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const set = new Set();
+      for (const el of data.elements || []) {
+        const raw = el.tags?.ref || el.tags?.local_ref || "";
+        for (const part of String(raw).split(/[;,/]+/)) {
+          const clean = part.trim();
+          if (clean) set.add(clean);
+        }
+      }
+      const list = Array.from(set).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+      );
+      stationPlatformsCache.set(key, list);
+      return list;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function renderPlatformsStrip(platforms) {
+    if (!els.mapPlatforms) return;
+    if (!platforms || platforms.length === 0) {
+      els.mapPlatforms.textContent = t("mapPlatformsNone");
+      return;
+    }
+    els.mapPlatforms.innerHTML = "";
+    const label = document.createElement("span");
+    label.textContent = t("mapPlatformsFound");
+    els.mapPlatforms.appendChild(label);
+    for (const ref of platforms) {
+      const chip = document.createElement("span");
+      chip.className = "map-platform-chip";
+      chip.textContent = state.lang === "en" ? `Plat. ${ref}` : `Quai ${ref}`;
+      els.mapPlatforms.appendChild(chip);
+    }
+  }
+
   async function renderStationMap(station) {
+    const reqId = ++latestMapReqId;
+    if (els.mapPlatforms) els.mapPlatforms.textContent = t("mapPlatformsLoading");
+
     let target = station;
     if (!target.lat || !target.lon) {
       const found = await queryStations(shortStationName(target.name), state.network);
@@ -1562,21 +1639,33 @@ function initEvents() {
         target = { ...target, lat: found[0].lat, lon: found[0].lon };
       }
     }
+    if (reqId !== latestMapReqId) return;
+
     const lat = Number(target.lat || 43.3027);
     const lon = Number(target.lon || 5.3804);
     const dLon = 0.0024;
     const dLat = 0.0014;
     const bbox = `${lon - dLon},${lat - dLat},${lon + dLon},${lat + dLat}`;
-    els.stationMapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
+    els.stationMapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=transportmap&marker=${lat},${lon}`;
     els.mapOsmLink.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
+    if (els.mapOrmLink) {
+      const ormLang = state.lang === "en" ? "en" : "fr";
+      els.mapOrmLink.href = `https://www.openrailwaymap.org/?lang=${ormLang}&lat=${lat}&lon=${lon}&zoom=18&style=standard`;
+    }
 
     if (state.network === "UK") {
       const crs = (target.id || "").toLowerCase();
       els.mapOfficialLink.href = `https://www.nationalrail.co.uk/stations/${encodeURIComponent(crs)}/`;
     } else {
-      const q = shortStationName(target.name);
-      els.mapOfficialLink.href = `https://www.garesetconnexions.sncf/fr/recherche?keys=${encodeURIComponent(q)}`;
+      const slug = toSncfStationSlug(target.name);
+      els.mapOfficialLink.href = slug
+        ? `https://www.garesetconnexions.sncf/fr/gares-services/${encodeURIComponent(slug)}`
+        : "https://www.garesetconnexions.sncf/fr/gares-services";
     }
+
+    const platforms = await fetchStationPlatforms(lat, lon);
+    if (reqId !== latestMapReqId) return;
+    renderPlatformsStrip(platforms);
   }
 
   els.stationMapBtn.addEventListener("click", () => {

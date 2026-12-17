@@ -133,7 +133,7 @@
       </section>
     </main>
 
-    <footer class="app-footer">RailCoPilot • v1.12 (17/12/2026)</footer>
+    <footer class="app-footer">RailCoPilot • v1.13 (17/12/2026)</footer>
   </div>
 
   <dialog id="map-dialog" class="dialog dialog--wide" aria-labelledby="map-dialog-title">
@@ -146,11 +146,13 @@
         <button type="button" class="map-tab" id="map-tab-from" aria-selected="true"></button>
         <button type="button" class="map-tab" id="map-tab-to" aria-selected="false"></button>
       </div>
+      <div id="map-platforms" class="map-platforms" aria-live="polite"></div>
       <div class="map-frame-wrap">
         <iframe id="station-map-frame" class="map-frame" title="Plan OpenStreetMap de la gare" loading="lazy"></iframe>
       </div>
       <div class="dialog__footer map-footer">
         <a id="map-official-link" class="btn-secondary map-link-btn" target="_blank" rel="noopener noreferrer">Plan officiel</a>
+        <a id="map-orm-link" class="btn-secondary map-link-btn" target="_blank" rel="noopener noreferrer">🚆 OpenRailwayMap</a>
         <a id="map-osm-link" class="btn-primary map-link-btn" target="_blank" rel="noopener noreferrer">Ouvrir en grand</a>
       </div>
     </div>
