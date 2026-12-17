@@ -22,8 +22,54 @@ const STORAGE_KEYS = {
   UK_KEY: "ter_bdl_mrs_uk_key",
   PROXY: "ter_bdl_mrs_proxy_url",
   THEME: "ter_bdl_mrs_theme",
-  CACHE_PREFIX: "ter_bdl_mrs_cache_"
+  CACHE_PREFIX: "ter_bdl_mrs_cache_",
+  RECENT_STATIONS: "ter_bdl_mrs_recent_stations"
 };
+
+const MAX_RECENT_STATIONS = 10;
+
+function loadRecentStations(net) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.RECENT_STATIONS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    const list = parsed?.[net === "UK" ? "UK" : "FR"];
+    return Array.isArray(list) ? list.filter((s) => s?.id && s?.name).slice(0, MAX_RECENT_STATIONS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentStation(st, net) {
+  if (!st?.id || !st?.name) return;
+  const key = net === "UK" ? "UK" : "FR";
+  let all = { FR: [], UK: [] };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.RECENT_STATIONS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        all.FR = Array.isArray(parsed.FR) ? parsed.FR : [];
+        all.UK = Array.isArray(parsed.UK) ? parsed.UK : [];
+      }
+    }
+  } catch {
+    // Ignore parse error
+  }
+  const cleanName = st.name.trim().toLowerCase();
+  const filtered = all[key].filter(
+    (item) => item?.id !== st.id && (item?.name || "").trim().toLowerCase() !== cleanName
+  );
+  all[key] = [{ id: st.id, name: st.name, lat: st.lat, lon: st.lon }, ...filtered].slice(
+    0,
+    MAX_RECENT_STATIONS
+  );
+  try {
+    localStorage.setItem(STORAGE_KEYS.RECENT_STATIONS, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota error
+  }
+}
 
 function loadSavedStation(key, fallback) {
   try {
@@ -202,7 +248,8 @@ const I18N = {
     testPushBtn: "🔔 Tester Push",
     testPushOk: "✓ Bip, vibration et Push envoyés par le serveur !",
     testPushDenied: "Permission notifications refusée dans le navigateur.",
-    testPushNoSw: "Web Push non disponible sur ce navigateur."
+    testPushNoSw: "Web Push non disponible sur ce navigateur.",
+    recentStationsHeader: "🕒 Gares récentes"
   },
   en: {
     liveSncf: "Live SNCF",
@@ -269,7 +316,8 @@ const I18N = {
     testPushBtn: "🔔 Test Push",
     testPushOk: "✓ Beep, vibration and Push sent by server!",
     testPushDenied: "Notification permission denied in browser.",
-    testPushNoSw: "Web Push not available in this browser."
+    testPushNoSw: "Web Push not available in this browser.",
+    recentStationsHeader: "🕒 Recent stations"
   }
 };
 
@@ -1349,18 +1397,20 @@ function initEvents() {
     };
 
     const selectItem = (st) => {
+      const net = els.networkSelect.value === "UK" ? "UK" : "FR";
       state.stationLookup.set(st.name.toLowerCase(), st);
+      recordRecentStation(st, net);
       inputEl.value = st.name;
       closeList();
     };
 
-    const renderSuggestions = (items, query) => {
+    const renderSuggestions = (items, query, isRecent = false) => {
       currentItems = items;
       activeIdx = -1;
       listEl.replaceChildren();
 
       if (!items.length) {
-        if (query.length >= 2) {
+        if (!isRecent && query.length >= 2) {
           listEl.append(el("li", "autocomplete__empty", t("noStationFound")));
           listEl.hidden = false;
           inputEl.setAttribute("aria-expanded", "true");
@@ -1368,6 +1418,10 @@ function initEvents() {
           closeList();
         }
         return;
+      }
+
+      if (isRecent) {
+        listEl.append(el("li", "autocomplete__header", t("recentStationsHeader")));
       }
 
       items.forEach((st, idx) => {
@@ -1387,6 +1441,13 @@ function initEvents() {
       inputEl.setAttribute("aria-expanded", "true");
     };
 
+    const showRecentStations = () => {
+      const net = els.networkSelect.value === "UK" ? "UK" : "FR";
+      const recent = loadRecentStations(net);
+      recent.forEach((st) => state.stationLookup.set(st.name.toLowerCase(), st));
+      renderSuggestions(recent, "", true);
+    };
+
     const updateHighlight = () => {
       const btns = listEl.querySelectorAll(".autocomplete__item");
       btns.forEach((b, i) => b.classList.toggle("is-active", i === activeIdx));
@@ -1399,7 +1460,7 @@ function initEvents() {
       const val = inputEl.value.trim();
       clearTimeout(debounceTimer);
       if (!val) {
-        closeList();
+        showRecentStations();
         return;
       }
       debounceTimer = setTimeout(async () => {
@@ -1410,6 +1471,12 @@ function initEvents() {
 
     inputEl.addEventListener("focus", async () => {
       const val = inputEl.value.trim();
+      const net = els.networkSelect.value === "UK" ? "UK" : "FR";
+      const recent = loadRecentStations(net);
+      if (!val || ((val === state.stationA.name || val === state.stationB.name) && recent.length)) {
+        showRecentStations();
+        return;
+      }
       if (val.length >= 1) {
         const items = await queryStations(val);
         renderSuggestions(items, val);
@@ -1504,6 +1571,8 @@ function initEvents() {
     localStorage.setItem(STORAGE_KEYS.NETWORK, nextNet);
     localStorage.setItem(keys.a, JSON.stringify(nextA));
     localStorage.setItem(keys.b, JSON.stringify(nextB));
+    recordRecentStation(nextA, nextNet);
+    recordRecentStation(nextB, nextNet);
 
     if (routeChanged) {
       localStorage.removeItem(STORAGE_KEYS.CACHE_PREFIX + "BDL_MRS");

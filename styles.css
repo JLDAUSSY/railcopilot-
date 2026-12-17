@@ -374,6 +374,14 @@ body {
   color: var(--text-muted);
 }
 
+.autocomplete__header {
+  padding: 0.35rem 0.65rem 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
