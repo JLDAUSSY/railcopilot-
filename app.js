@@ -133,7 +133,16 @@ const els = {
   testPushBtn: document.getElementById("test-push-btn"),
   pushTestStatus: document.getElementById("push-test-status"),
   clearCacheBtn: document.getElementById("clear-cache-btn"),
-  saveSettingsBtn: document.getElementById("save-settings-btn")
+  saveSettingsBtn: document.getElementById("save-settings-btn"),
+  stationMapBtn: document.getElementById("station-map-btn"),
+  mapDialog: document.getElementById("map-dialog"),
+  mapDialogTitle: document.getElementById("map-dialog-title"),
+  closeMapBtn: document.getElementById("close-map-btn"),
+  mapTabFrom: document.getElementById("map-tab-from"),
+  mapTabTo: document.getElementById("map-tab-to"),
+  stationMapFrame: document.getElementById("station-map-frame"),
+  mapOfficialLink: document.getElementById("map-official-link"),
+  mapOsmLink: document.getElementById("map-osm-link")
 };
 
 const I18N = {
@@ -202,7 +211,11 @@ const I18N = {
     testPushBtn: "🔔 Tester Push",
     testPushOk: "✓ Bip, vibration et Push envoyés par le serveur !",
     testPushDenied: "Permission notifications refusée dans le navigateur.",
-    testPushNoSw: "Web Push non disponible sur ce navigateur."
+    testPushNoSw: "Web Push non disponible sur ce navigateur.",
+    mapBtn: "🗺️ Plan",
+    mapTitle: "Plan des quais",
+    mapOfficial: "Plan officiel",
+    mapOpenFull: "Ouvrir en grand"
   },
   en: {
     liveSncf: "Live SNCF",
@@ -269,7 +282,11 @@ const I18N = {
     testPushBtn: "🔔 Test Push",
     testPushOk: "✓ Beep, vibration and Push sent by server!",
     testPushDenied: "Notification permission denied in browser.",
-    testPushNoSw: "Web Push not available in this browser."
+    testPushNoSw: "Web Push not available in this browser.",
+    mapBtn: "🗺️ Map",
+    mapTitle: "Platform map",
+    mapOfficial: "Official map",
+    mapOpenFull: "Open full map"
   }
 };
 
@@ -320,6 +337,10 @@ function applyLanguage(lang) {
   els.clearCacheBtn.textContent = t("clearCache");
   els.saveSettingsBtn.textContent = t("save");
   els.testPushBtn.textContent = t("testPushBtn");
+  els.stationMapBtn.textContent = t("mapBtn");
+  els.mapDialogTitle.textContent = t("mapTitle");
+  els.mapOfficialLink.textContent = t("mapOfficial");
+  els.mapOsmLink.textContent = t("mapOpenFull");
   els.wakeTitle.textContent = t("wakeTitle");
   els.wakeSubtitle.textContent = t("wakeSubtitle");
 }
@@ -1529,6 +1550,57 @@ function initEvents() {
     localStorage.removeItem(STORAGE_KEYS.CACHE_PREFIX + "MRS_BDL");
     els.settingsDialog.close();
     fetchTrains();
+  });
+
+  els.closeMapBtn.addEventListener("click", () => els.mapDialog.close());
+
+  async function renderStationMap(station) {
+    let target = station;
+    if (!target.lat || !target.lon) {
+      const found = await queryStations(shortStationName(target.name), state.network);
+      if (found[0]?.lat) {
+        target = { ...target, lat: found[0].lat, lon: found[0].lon };
+      }
+    }
+    const lat = Number(target.lat || 43.3027);
+    const lon = Number(target.lon || 5.3804);
+    const dLon = 0.0024;
+    const dLat = 0.0014;
+    const bbox = `${lon - dLon},${lat - dLat},${lon + dLon},${lat + dLat}`;
+    els.stationMapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
+    els.mapOsmLink.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
+
+    if (state.network === "UK") {
+      const crs = (target.id || "").toLowerCase();
+      els.mapOfficialLink.href = `https://www.nationalrail.co.uk/stations/${encodeURIComponent(crs)}/`;
+    } else {
+      const q = shortStationName(target.name);
+      els.mapOfficialLink.href = `https://www.garesetconnexions.sncf/fr/recherche?keys=${encodeURIComponent(q)}`;
+    }
+  }
+
+  els.stationMapBtn.addEventListener("click", () => {
+    const { from, to } = getRouteEndpoints();
+    els.mapTabFrom.textContent = shortStationName(from.name);
+    els.mapTabTo.textContent = shortStationName(to.name);
+    els.mapTabFrom.setAttribute("aria-selected", "true");
+    els.mapTabTo.setAttribute("aria-selected", "false");
+    renderStationMap(from);
+    els.mapDialog.showModal();
+  });
+
+  els.mapTabFrom.addEventListener("click", () => {
+    const { from } = getRouteEndpoints();
+    els.mapTabFrom.setAttribute("aria-selected", "true");
+    els.mapTabTo.setAttribute("aria-selected", "false");
+    renderStationMap(from);
+  });
+
+  els.mapTabTo.addEventListener("click", () => {
+    const { to } = getRouteEndpoints();
+    els.mapTabFrom.setAttribute("aria-selected", "false");
+    els.mapTabTo.setAttribute("aria-selected", "true");
+    renderStationMap(to);
   });
 
   els.testPushBtn.addEventListener("click", async () => {
