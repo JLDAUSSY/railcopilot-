@@ -65,45 +65,9 @@ class AisSnapshotClient:
             if dist > radius_nm:
                 continue
 
-            props = feat.get("properties") or {}
-            mmsi = str(props.get("mmsi") or feat.get("id") or "").strip()
-            if not mmsi:
-                continue
-            name = (props.get("name") or "").strip() or f"MMSI {mmsi}"
-            sog = props.get("sog")
-            cog = props.get("cog")
-            raw_type = props.get("type")
-            ship_type = _map_ship_type(int(raw_type)) if raw_type is not None else "Navire AIS"
-
-            raw_status = props.get("nav_status")
-            nav_status = (
-                _map_nav_status(int(raw_status))
-                if raw_status is not None
-                else None
-            )
-
-            results.append(
-                {
-                    "mmsi": mmsi,
-                    "name": name,
-                    "type": ship_type,
-                    "lat": v_lat,
-                    "lon": v_lon,
-                    "sog": round(float(sog), 1) if sog is not None else 0.0,
-                    "cog": round(float(cog), 1) if (cog is not None and float(cog) < 360.0) else 0.0,
-                    "dist_nm": round(dist, 2),
-                    "destination": (props.get("destination") or "").strip(),
-                    "eta": (props.get("eta") or "").strip(),
-                    "flag": (props.get("flag") or "").strip(),
-                    "imo": props.get("imo"),
-                    "callsign": (props.get("callsign") or "").strip(),
-                    "length": props.get("length"),
-                    "beam": props.get("beam"),
-                    "draught": props.get("draught"),
-                    "nav_status": nav_status or "",
-                    "seen": (props.get("seen") or "").strip(),
-                }
-            )
+            vessel = _parse_vessel_feature(feat, dist_nm=dist)
+            if vessel is not None:
+                results.append(vessel)
 
         results.sort(key=lambda x: x["dist_nm"])
         return {
@@ -112,6 +76,29 @@ class AisSnapshotClient:
             "radius_nm": radius_nm,
             "vessels": results[:200],
         }
+
+    def query_vessel(self, mmsi: str) -> dict:
+        clean = "".join(ch for ch in str(mmsi) if ch.isdigit())
+        if len(clean) < 7:
+            return {"ok": False, "error": "MMSI invalide"}
+        url = f"{OPENWATERS_VESSELS_URL}/{clean}"
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                feat = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "error": f"Navire introuvable : {exc}"}
+
+        vessel = _parse_vessel_feature(feat)
+        if vessel is None:
+            return {"ok": False, "error": "Position AIS indisponible pour ce MMSI"}
+        return {"ok": True, "vessel": vessel}
 
     def query_track(self, mmsi: str) -> dict:
         clean = "".join(ch for ch in str(mmsi) if ch.isdigit())
@@ -178,6 +165,55 @@ def _map_ship_type(code: int) -> str:
     if 80 <= code <= 89:
         return "Pétrolier / Tanker"
     return "Navire AIS"
+
+
+def _parse_vessel_feature(feat: dict, dist_nm: float | None = None) -> dict | None:
+    geom = feat.get("geometry") or {}
+    coords = geom.get("coordinates") or []
+    if len(coords) < 2:
+        return None
+    v_lon = float(coords[0])
+    v_lat = float(coords[1])
+
+    props = feat.get("properties") or {}
+    mmsi = str(props.get("mmsi") or feat.get("id") or "").strip()
+    if not mmsi:
+        return None
+    name = (props.get("name") or "").strip() or f"MMSI {mmsi}"
+    sog = props.get("sog")
+    cog = props.get("cog")
+    raw_type = props.get("type")
+    ship_type = _map_ship_type(int(raw_type)) if raw_type is not None else "Navire AIS"
+
+    raw_status = props.get("nav_status")
+    nav_status = (
+        _map_nav_status(int(raw_status))
+        if raw_status is not None
+        else None
+    )
+
+    out = {
+        "mmsi": mmsi,
+        "name": name,
+        "type": ship_type,
+        "lat": v_lat,
+        "lon": v_lon,
+        "sog": round(float(sog), 1) if sog is not None else 0.0,
+        "cog": round(float(cog), 1) if (cog is not None and float(cog) < 360.0) else 0.0,
+        "destination": (props.get("destination") or "").strip(),
+        "eta": (props.get("eta") or "").strip(),
+        "flag": (props.get("flag") or "").strip(),
+        "imo": props.get("imo"),
+        "callsign": (props.get("callsign") or "").strip(),
+        "length": props.get("length"),
+        "beam": props.get("beam"),
+        "draught": props.get("draught"),
+        "nav_status": nav_status or "",
+        "seen": (props.get("seen") or "").strip(),
+    }
+    if dist_nm is not None:
+        out["dist_nm"] = round(dist_nm, 2)
+    return out
 
 
 ais_cache = AisSnapshotClient()
