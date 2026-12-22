@@ -130,27 +130,36 @@ class AisSnapshotClient:
         ]
         return {"ok": True, "mmsi": clean, "count": len(points), "points": points}
 
-    def query_photo(self, imo: str = "", name: str = "", ship_type: str = "") -> dict:
+    def query_photo(
+        self, imo: str = "", mmsi: str = "", name: str = "", ship_type: str = ""
+    ) -> dict:
         st = (ship_type or "").strip().lower()
         if st in ("voilier", "plaisance"):
             return {"ok": True, "url": None, "source": None}
 
         clean_imo = "".join(ch for ch in str(imo or "") if ch.isdigit())
+        clean_mmsi = "".join(ch for ch in str(mmsi or "") if ch.isdigit())
+        if clean_mmsi == "227000000":
+            clean_mmsi = ""
         clean_name = " ".join(str(name or "").split())
-        if not clean_imo and (not clean_name or clean_name.upper().startswith("MMSI ")):
+        if (
+            not clean_imo
+            and not clean_mmsi
+            and (not clean_name or clean_name.upper().startswith("MMSI "))
+        ):
             return {"ok": True, "url": None, "source": None}
 
-        cache_key = f"{clean_imo}|{clean_name.upper()}"
+        cache_key = f"{clean_imo}|{clean_mmsi}|{clean_name.upper()}"
         if cache_key in self._photo_cache:
             return self._photo_cache[cache_key]
 
-        result = self._resolve_commercial_photo(clean_imo, clean_name)
+        result = self._resolve_commercial_photo(clean_imo, clean_mmsi, clean_name)
         if len(self._photo_cache) > 500:
             self._photo_cache.clear()
         self._photo_cache[cache_key] = result
         return result
 
-    def _resolve_commercial_photo(self, imo: str, name: str) -> dict:
+    def _resolve_commercial_photo(self, imo: str, mmsi: str, name: str) -> dict:
         # 1. Wikimedia Commons par IMO (en priorisant le nom actuel du navire)
         wm_imo_fallback = None
         if imo:
@@ -165,17 +174,18 @@ class AisSnapshotClient:
             if wm_prefix_url:
                 return {"ok": True, "url": wm_prefix_url, "source": "Wikimedia Commons"}
 
-        # 3. VesselFinder par IMO (photos récentes des navires commerciaux)
-        if imo:
-            vf_url = _search_vesselfinder_photo(imo)
-            if vf_url:
-                return {"ok": True, "url": vf_url, "source": "VesselFinder (IMO)"}
+        # 3. VesselFinder par IMO puis par MMSI (photos vérifiées de navires)
+        for ident, label in ((imo, "IMO"), (mmsi, "MMSI")):
+            if ident:
+                vf_url = _search_vesselfinder_photo(ident)
+                if vf_url:
+                    return {"ok": True, "url": vf_url, "source": f"VesselFinder ({label})"}
 
         # 4. Repli Wikimedia IMO même si le navire a été renommé
         if wm_imo_fallback:
             return {"ok": True, "url": wm_imo_fallback, "source": "Wikimedia Commons (IMO)"}
 
-        # 5. Repli Wikimedia par nom exact + contexte maritime
+        # 5. Repli Wikimedia par nom exact + mot-clé maritime obligatoire
         if name:
             wm_name_url = _search_wikimedia_by_name(name)
             if wm_name_url:
@@ -391,6 +401,12 @@ def _search_wikimedia_by_prefix(name: str) -> str | None:
         "monument",
         "rue_",
         "street",
+        "infantin",
+        "princess",
+        "queen",
+        "king",
+        "archduchess",
+        "duchess",
     )
     valid = [
         img
@@ -417,9 +433,10 @@ def _search_wikimedia_by_prefix(name: str) -> str | None:
         "navire",
         "bateau",
         "remorqueur",
+        "vedette",
+        "navette",
         "cable",
         "offshore",
-        "port",
         "harbour",
         "harbor",
         "maritime",
@@ -440,7 +457,7 @@ def _search_wikimedia_by_name(name: str) -> str | None:
     tokens = _normalize_tokens(name)
     if not tokens:
         return None
-    items = _wikimedia_query(f'"{name}"', limit=8)
+    items = _wikimedia_query(f'"{name}" ship OR vessel OR navire OR bateau', limit=8)
     maritime_hints = (
         "ship",
         "vessel",
@@ -451,18 +468,39 @@ def _search_wikimedia_by_name(name: str) -> str | None:
         "navire",
         "bateau",
         "remorqueur",
+        "vedette",
+        "navette",
+        "chalutier",
         "cable",
         "maritime",
-        "port",
-        "harbour",
-        "harbor",
         "offshore",
+    )
+    non_ship = (
+        "signature",
+        "portrait",
+        "bust",
+        "statue",
+        "plaque",
+        "grave",
+        "tomb",
+        "stamp",
+        "coin",
+        "medal",
+        "painting",
+        "drawing",
+        "monument",
+        "infantin",
+        "queen",
+        "king",
+        "prince",
+        "princess",
     )
     for title, img_url in items:
         t_low = title.lower()
-        if all(tok in t_low for tok in tokens):
-            if any(h in t_low for h in maritime_hints) or len(tokens) >= 2:
-                return img_url
+        if any(bad in t_low for bad in non_ship):
+            continue
+        if all(tok in t_low for tok in tokens) and any(h in t_low for h in maritime_hints):
+            return img_url
     return None
 
 

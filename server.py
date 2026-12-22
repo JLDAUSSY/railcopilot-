@@ -84,12 +84,14 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/ais/photo":
             qs = parse_qs(parsed.query)
             imo = qs.get("imo", [""])[0]
+            mmsi = qs.get("mmsi", [""])[0]
             name = qs.get("name", [""])[0]
             ship_type = qs.get("type", [""])[0]
             self.send_json(
                 200,
                 ais_service.ais_cache.query_photo(
                     imo=imo,
+                    mmsi=mmsi,
                     name=name,
                     ship_type=ship_type,
                 ),
