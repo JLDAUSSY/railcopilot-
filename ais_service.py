@@ -1,5 +1,6 @@
 import json
 import math
+import re
 import urllib.parse
 import urllib.request
 
@@ -22,6 +23,9 @@ def _haversine_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 class AisSnapshotClient:
+    def __init__(self) -> None:
+        self._photo_cache: dict[str, dict] = {}
+
     def query(self, lat: float, lon: float, radius_nm: float = 15.0) -> dict:
         # Conversion du rayon (NM) en bounding box (1 deg lat ~ 60 NM)
         d_lat = max(0.15, radius_nm / 60.0)
@@ -126,6 +130,59 @@ class AisSnapshotClient:
         ]
         return {"ok": True, "mmsi": clean, "count": len(points), "points": points}
 
+    def query_photo(self, imo: str = "", name: str = "", ship_type: str = "") -> dict:
+        st = (ship_type or "").strip().lower()
+        if st in ("voilier", "plaisance"):
+            return {"ok": True, "url": None, "source": None}
+
+        clean_imo = "".join(ch for ch in str(imo or "") if ch.isdigit())
+        clean_name = " ".join(str(name or "").split())
+        if not clean_imo and (not clean_name or clean_name.upper().startswith("MMSI ")):
+            return {"ok": True, "url": None, "source": None}
+
+        cache_key = f"{clean_imo}|{clean_name.upper()}"
+        if cache_key in self._photo_cache:
+            return self._photo_cache[cache_key]
+
+        result = self._resolve_commercial_photo(clean_imo, clean_name)
+        if len(self._photo_cache) > 500:
+            self._photo_cache.clear()
+        self._photo_cache[cache_key] = result
+        return result
+
+    def _resolve_commercial_photo(self, imo: str, name: str) -> dict:
+        # 1. Wikimedia Commons par IMO (en priorisant le nom actuel du navire)
+        wm_imo_fallback = None
+        if imo:
+            wm_url, name_matched = _search_wikimedia_by_imo(imo, name)
+            if wm_url and name_matched:
+                return {"ok": True, "url": wm_url, "source": "Wikimedia Commons (IMO)"}
+            wm_imo_fallback = wm_url
+
+        # 2. Wikimedia Commons par préfixe de fichier (ex: File:VN_Rebel_...)
+        if name:
+            wm_prefix_url = _search_wikimedia_by_prefix(name)
+            if wm_prefix_url:
+                return {"ok": True, "url": wm_prefix_url, "source": "Wikimedia Commons"}
+
+        # 3. VesselFinder par IMO (photos récentes des navires commerciaux)
+        if imo:
+            vf_url = _search_vesselfinder_photo(imo)
+            if vf_url:
+                return {"ok": True, "url": vf_url, "source": "VesselFinder (IMO)"}
+
+        # 4. Repli Wikimedia IMO même si le navire a été renommé
+        if wm_imo_fallback:
+            return {"ok": True, "url": wm_imo_fallback, "source": "Wikimedia Commons (IMO)"}
+
+        # 5. Repli Wikimedia par nom exact + contexte maritime
+        if name:
+            wm_name_url = _search_wikimedia_by_name(name)
+            if wm_name_url:
+                return {"ok": True, "url": wm_name_url, "source": "Wikimedia Commons"}
+
+        return {"ok": True, "url": None, "source": None}
+
 
 def _map_nav_status(code: int) -> str:
     return {
@@ -214,6 +271,221 @@ def _parse_vessel_feature(feat: dict, dist_nm: float | None = None) -> dict | No
     if dist_nm is not None:
         out["dist_nm"] = round(dist_nm, 2)
     return out
+
+
+def _normalize_tokens(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(t) >= 3]
+
+
+def _wikimedia_query(search: str, limit: int = 12) -> list[tuple[str, str]]:
+    params = urllib.parse.urlencode(
+        {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": search,
+            "gsrnamespace": "6",
+            "gsrlimit": str(limit),
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "iiurlwidth": "640",
+            "format": "json",
+        }
+    )
+    url = f"https://commons.wikimedia.org/w/api.php?{params}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return []
+
+    pages = (data.get("query") or {}).get("pages") or {}
+    items: list[tuple[str, str]] = []
+    for p in pages.values():
+        title = str(p.get("title") or "")
+        if any(title.lower().endswith(ext) for ext in (".svg", ".pdf", ".tif", ".tiff")):
+            continue
+        info = (p.get("imageinfo") or [None])[0]
+        if not isinstance(info, dict):
+            continue
+        img_url = info.get("thumburl") or info.get("url") or ""
+        if img_url:
+            items.append((title, img_url))
+    return items
+
+
+def _search_wikimedia_by_imo(imo: str, name: str) -> tuple[str | None, bool]:
+    items = _wikimedia_query(f'"IMO {imo}"', limit=12)
+    if not items:
+        return None, False
+    tokens = _normalize_tokens(name)
+    norm_name = " ".join(tokens)
+
+    best_url = None
+    best_score = -1
+    for title, img_url in items:
+        t_low = title.lower()
+        score = 0
+        if norm_name and norm_name in " ".join(_normalize_tokens(title)):
+            score += 200
+        elif tokens:
+            hits = sum(1 for tok in tokens if tok in t_low)
+            if hits == len(tokens):
+                score += 120
+            elif hits > 0:
+                score += hits * 30
+        if score > best_score:
+            best_score = score
+            best_url = img_url
+    return best_url, best_score >= 100
+
+
+def _search_wikimedia_by_prefix(name: str) -> str | None:
+    tokens = [t for t in re.findall(r"[a-zA-Z0-9]+", (name or "").strip())]
+    if len("".join(tokens)) < 4:
+        return None
+    prefixes = []
+    # Ex: "VN REBEL" -> "VN_Rebel", "SOPHIE GERMAIN" -> "Sophie_Germain"
+    smart_title = "_".join(
+        t.upper() if len(t) <= 2 else t.capitalize() for t in tokens
+    )
+    cap_title = "_".join(t.capitalize() for t in tokens)
+    for p in (smart_title, cap_title, "_".join(tokens)):
+        if p not in prefixes:
+            prefixes.append(p)
+
+    images = []
+    for prefix in prefixes:
+        params = urllib.parse.urlencode(
+            {
+                "action": "query",
+                "list": "allimages",
+                "aiprefix": prefix,
+                "ailimit": "10",
+                "format": "json",
+            }
+        )
+        url = f"https://commons.wikimedia.org/w/api.php?{params}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            continue
+        images = (data.get("query") or {}).get("allimages") or []
+        if images:
+            break
+    non_ship = (
+        "signature",
+        "portrait",
+        "bust",
+        "statue",
+        "plaque",
+        "grave",
+        "tomb",
+        "stamp",
+        "coin",
+        "medal",
+        "painting",
+        "drawing",
+        "monument",
+        "rue_",
+        "street",
+    )
+    valid = [
+        img
+        for img in images
+        if isinstance(img, dict)
+        and img.get("url")
+        and not any(
+            str(img.get("name") or "").lower().endswith(ext)
+            for ext in (".svg", ".pdf", ".tif", ".tiff")
+        )
+        and not any(bad in str(img.get("name") or "").lower() for bad in non_ship)
+    ]
+    if not valid:
+        return None
+    # Éviter les homonymes (ex. personnes célèbres) si aucun indice maritime
+    ship_prefixes = ("vn_", "mv_", "ms_", "ss_", "sv_", "my_", "sy_", "abeille_")
+    ship_words = (
+        "ship",
+        "vessel",
+        "tug",
+        "ferry",
+        "cargo",
+        "tanker",
+        "navire",
+        "bateau",
+        "remorqueur",
+        "cable",
+        "offshore",
+        "port",
+        "harbour",
+        "harbor",
+        "maritime",
+    )
+    ship_valid = [
+        img
+        for img in valid
+        if any(str(img.get("name") or "").lower().startswith(p) for p in ship_prefixes)
+        or any(w in str(img.get("name") or "").lower() for w in ship_words)
+    ]
+    if not ship_valid:
+        return None
+    ship_valid.sort(key=lambda img: str(img.get("timestamp") or ""), reverse=True)
+    return str(ship_valid[0]["url"])
+
+
+def _search_wikimedia_by_name(name: str) -> str | None:
+    tokens = _normalize_tokens(name)
+    if not tokens:
+        return None
+    items = _wikimedia_query(f'"{name}"', limit=8)
+    maritime_hints = (
+        "ship",
+        "vessel",
+        "tug",
+        "ferry",
+        "cargo",
+        "tanker",
+        "navire",
+        "bateau",
+        "remorqueur",
+        "cable",
+        "maritime",
+        "port",
+        "harbour",
+        "harbor",
+        "offshore",
+    )
+    for title, img_url in items:
+        t_low = title.lower()
+        if all(tok in t_low for tok in tokens):
+            if any(h in t_low for h in maritime_hints) or len(tokens) >= 2:
+                return img_url
+    return None
+
+
+def _search_vesselfinder_photo(imo: str) -> str | None:
+    url = f"https://www.vesselfinder.com/vessels/details/{imo}"
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept": "text/html,application/xhtml+xml",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode("utf-8", "ignore")
+    except Exception:
+        return None
+
+    matches = re.findall(
+        r"https://static\.vesselfinder\.net/ship-photo/[^\s\"'<>]+",
+        html,
+    )
+    return matches[0] if matches else None
 
 
 ais_cache = AisSnapshotClient()
