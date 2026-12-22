@@ -1,18 +1,10 @@
-import asyncio
 import json
 import math
-import os
-import threading
-import time
+import urllib.parse
+import urllib.request
 
-try:
-    import websockets
-except ImportError:
-    websockets = None
-
-OPENWATERS_V1_WS_URL = "wss://ais.openwaters.io/v1/stream"
+OPENWATERS_VESSELS_URL = "https://ais.openwaters.io/v1/vessels"
 USER_AGENT = "NavCoPilot/1.2 (https://navcopilot-jldapps.vercel.app)"
-VESSEL_TTL_SECONDS = 900  # 15 minutes en mémoire
 
 
 def _haversine_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -29,183 +21,79 @@ def _haversine_nm(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return (r_km * c) / 1.852
 
 
-class AisStreamCache:
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._vessels: dict[str, dict] = {}
-        self._center: tuple[float, float] | None = None
-        self._last_error: str | None = None
-        self._thread: threading.Thread | None = None
-        self._stop_event = threading.Event()
-        self._resubscribe_event = threading.Event()
+class AisSnapshotClient:
+    def query(self, lat: float, lon: float, radius_nm: float = 15.0) -> dict:
+        # Conversion du rayon (NM) en bounding box (1 deg lat ~ 60 NM)
+        d_lat = max(0.15, radius_nm / 60.0)
+        cos_lat = max(0.2, abs(math.cos(math.radians(lat))))
+        d_lon = max(0.15, radius_nm / (60.0 * cos_lat))
 
-    def _ensure_worker(self, lat: float, lon: float) -> None:
-        with self._lock:
-            need_resub = False
-            if self._center is None:
-                self._center = (lat, lon)
-                need_resub = True
-            else:
-                d_lat = abs(self._center[0] - lat)
-                d_lon = abs(self._center[1] - lon)
-                if d_lat > 0.35 or d_lon > 0.35:
-                    self._center = (lat, lon)
-                    need_resub = True
+        bbox = (
+            f"{lat - d_lat:.4f},{lon - d_lon:.4f},"
+            f"{lat + d_lat:.4f},{lon + d_lon:.4f}"
+        )
+        params = urllib.parse.urlencode({"bbox": bbox, "max_age": "30m"})
+        url = f"{OPENWATERS_VESSELS_URL}?{params}"
 
-            if self._thread is None or not self._thread.is_alive():
-                self._stop_event.clear()
-                self._thread = threading.Thread(
-                    target=self._run_loop, name="aisstream-worker", daemon=True
-                )
-                self._thread.start()
-            elif need_resub:
-                self._resubscribe_event.set()
-
-    def _run_loop(self) -> None:
-        asyncio.run(self._ws_main())
-
-    async def _ws_main(self) -> None:
-        if websockets is None:
-            return
-        while not self._stop_event.is_set():
-            with self._lock:
-                center = self._center or (43.1175, 5.7985)
-            lat, lon = center
-            ws_url = os.environ.get("AIS_WS_URL", "").strip() or OPENWATERS_V1_WS_URL
-            token = os.environ.get("OPENWATERS_API_KEY", "").strip()
-
-            sub_payload: dict = {
-                "type": "subscribe",
-                "bbox": [[lat - 0.8, lon - 1.0, lat + 0.8, lon + 1.0]],
-            }
-            if token:
-                sub_payload["token"] = token
-            sub_msg = json.dumps(sub_payload)
-
-            self._resubscribe_event.clear()
-            try:
-                async with websockets.connect(
-                    ws_url,
-                    additional_headers={"User-Agent": USER_AGENT},
-                    ping_interval=20,
-                    ping_timeout=20,
-                ) as ws:
-                    await ws.send(sub_msg)
-                    while not self._stop_event.is_set():
-                        if self._resubscribe_event.is_set():
-                            break
-                        try:
-                            raw = await asyncio.wait_for(ws.recv(), timeout=2.0)
-                        except asyncio.TimeoutError:
-                            continue
-                        self._handle_message(raw)
-            except Exception as exc:
-                with self._lock:
-                    self._last_error = str(exc)
-                await asyncio.sleep(3)
-
-    def _handle_message(self, raw: str) -> None:
         try:
-            msg = json.loads(raw)
-        except Exception:
-            return
-
-        mtype = msg.get("type", "")
-        if mtype == "error":
-            with self._lock:
-                self._last_error = str(msg.get("error") or msg)
-            return
-        if mtype != "event":
-            return
-
-        mmsi = str(msg.get("mmsi") or "").strip()
-        if not mmsi:
-            return
-
-        now = time.time()
-        inner = msg.get("message") or {}
-        lat = msg.get("lat") if msg.get("lat") is not None else inner.get("Latitude")
-        lon = msg.get("lon") if msg.get("lon") is not None else inner.get("Longitude")
-        ship_name = (msg.get("name") or inner.get("Name") or "").strip()
-        sog = inner.get("Sog")
-        cog = inner.get("Cog")
-        ship_type_code = inner.get("Type")
-
-        with self._lock:
-            self._last_error = None
-            entry = self._vessels.get(
-                mmsi,
-                {
-                    "mmsi": mmsi,
-                    "name": f"MMSI {mmsi}",
-                    "type": "Navire AIS",
-                    "lat": None,
-                    "lon": None,
-                    "sog": 0.0,
-                    "cog": 0.0,
-                    "updated_at": now,
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
                 },
             )
-            if ship_name:
-                entry["name"] = ship_name
-            if lat is not None and lon is not None:
-                entry["lat"] = float(lat)
-                entry["lon"] = float(lon)
-            if sog is not None:
-                entry["sog"] = float(sog)
-            if cog is not None and float(cog) < 360.0:
-                entry["cog"] = float(cog)
-            if ship_type_code is not None:
-                entry["type"] = _map_ship_type(int(ship_type_code))
-            entry["updated_at"] = now
-            self._vessels[mmsi] = entry
-
-    def query(self, lat: float, lon: float, radius_nm: float = 15.0) -> dict:
-        if websockets is None:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
             return {
                 "ok": False,
-                "error": "Module Python 'websockets' non installé.",
+                "error": f"Erreur Open Waters AIS : {exc}",
                 "vessels": [],
             }
 
-        self._ensure_worker(lat, lon)
-        now = time.time()
+        features = data.get("features") or []
         results = []
-        with self._lock:
-            stale = [
-                k
-                for k, v in self._vessels.items()
-                if now - v["updated_at"] > VESSEL_TTL_SECONDS
-            ]
-            for k in stale:
-                del self._vessels[k]
+        for feat in features:
+            geom = feat.get("geometry") or {}
+            coords = geom.get("coordinates") or []
+            if len(coords) < 2:
+                continue
+            v_lon = float(coords[0])
+            v_lat = float(coords[1])
+            dist = _haversine_nm(lat, lon, v_lat, v_lon)
+            if dist > radius_nm:
+                continue
 
-            for v in self._vessels.values():
-                if v["lat"] is None or v["lon"] is None:
-                    continue
-                dist = _haversine_nm(lat, lon, v["lat"], v["lon"])
-                if dist <= radius_nm:
-                    results.append(
-                        {
-                            "mmsi": v["mmsi"],
-                            "name": v["name"],
-                            "type": v["type"],
-                            "lat": v["lat"],
-                            "lon": v["lon"],
-                            "sog": round(v["sog"], 1),
-                            "cog": round(v["cog"], 1),
-                            "dist_nm": round(dist, 2),
-                        }
-                    )
-            err = self._last_error
+            props = feat.get("properties") or {}
+            mmsi = str(props.get("mmsi") or feat.get("id") or "").strip()
+            if not mmsi:
+                continue
+            name = (props.get("name") or "").strip() or f"MMSI {mmsi}"
+            sog = props.get("sog")
+            cog = props.get("cog")
+            raw_type = props.get("type")
+            ship_type = _map_ship_type(int(raw_type)) if raw_type is not None else "Navire AIS"
+
+            results.append(
+                {
+                    "mmsi": mmsi,
+                    "name": name,
+                    "type": ship_type,
+                    "lat": v_lat,
+                    "lon": v_lon,
+                    "sog": round(float(sog), 1) if sog is not None else 0.0,
+                    "cog": round(float(cog), 1) if (cog is not None and float(cog) < 360.0) else 0.0,
+                    "dist_nm": round(dist, 2),
+                }
+            )
 
         results.sort(key=lambda x: x["dist_nm"])
         return {
-            "ok": err is None or len(results) > 0,
-            "error": err if (err and not results) else None,
+            "ok": True,
             "count": len(results),
             "radius_nm": radius_nm,
-            "vessels": results[:150],
+            "vessels": results[:200],
         }
 
 
@@ -231,4 +119,4 @@ def _map_ship_type(code: int) -> str:
     return "Navire AIS"
 
 
-ais_cache = AisStreamCache()
+ais_cache = AisSnapshotClient()
