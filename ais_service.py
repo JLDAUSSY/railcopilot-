@@ -85,6 +85,14 @@ class AisSnapshotClient:
                     "sog": round(float(sog), 1) if sog is not None else 0.0,
                     "cog": round(float(cog), 1) if (cog is not None and float(cog) < 360.0) else 0.0,
                     "dist_nm": round(dist, 2),
+                    "destination": (props.get("destination") or "").strip(),
+                    "eta": (props.get("eta") or "").strip(),
+                    "flag": (props.get("flag") or "").strip(),
+                    "imo": props.get("imo"),
+                    "callsign": (props.get("callsign") or "").strip(),
+                    "length": props.get("length"),
+                    "beam": props.get("beam"),
+                    "draught": props.get("draught"),
                 }
             )
 
