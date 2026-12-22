@@ -10,8 +10,8 @@ try:
 except ImportError:
     websockets = None
 
-OPENWATERS_WS_URL = "wss://ais.openwaters.io/v0/stream"
-AISSTREAM_WS_URL = "wss://stream.aisstream.io/v0/stream"
+OPENWATERS_V1_WS_URL = "wss://ais.openwaters.io/v1/stream"
+USER_AGENT = "NavCoPilot/1.2 (https://navcopilot-jldapps.vercel.app)"
 VESSEL_TTL_SECONDS = 900  # 15 minutes en mémoire
 
 
@@ -34,25 +34,10 @@ class AisStreamCache:
         self._lock = threading.Lock()
         self._vessels: dict[str, dict] = {}
         self._center: tuple[float, float] | None = None
+        self._last_error: str | None = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._resubscribe_event = threading.Event()
-
-    def _get_api_key(self) -> str:
-        return (
-            os.environ.get("OPENWATERS_API_KEY", "").strip()
-            or os.environ.get("AISSTREAM_API_KEY", "").strip()
-        )
-
-    def _get_ws_url(self) -> str:
-        custom = os.environ.get("AIS_WS_URL", "").strip()
-        if custom:
-            return custom
-        if os.environ.get("OPENWATERS_API_KEY", "").strip():
-            return OPENWATERS_WS_URL
-        if os.environ.get("AISSTREAM_API_KEY", "").strip():
-            return AISSTREAM_WS_URL
-        return OPENWATERS_WS_URL
 
     def _ensure_worker(self, lat: float, lon: float) -> None:
         with self._lock:
@@ -83,27 +68,27 @@ class AisStreamCache:
         if websockets is None:
             return
         while not self._stop_event.is_set():
-            api_key = self._get_api_key()
-            ws_url = self._get_ws_url()
             with self._lock:
                 center = self._center or (43.1175, 5.7985)
             lat, lon = center
-            bbox = [[[lat - 1.0, lon - 1.2], [lat + 1.0, lon + 1.2]]]
-            payload = {
-                "BoundingBoxes": bbox,
-                "FilterMessageTypes": [
-                    "PositionReport",
-                    "StandardClassBPositionReport",
-                    "ShipStaticData",
-                ],
+            ws_url = os.environ.get("AIS_WS_URL", "").strip() or OPENWATERS_V1_WS_URL
+            token = os.environ.get("OPENWATERS_API_KEY", "").strip()
+
+            sub_payload: dict = {
+                "type": "subscribe",
+                "bbox": [[lat - 0.8, lon - 1.0, lat + 0.8, lon + 1.0]],
             }
-            if api_key:
-                payload["APIKey"] = api_key
-            sub_msg = json.dumps(payload)
+            if token:
+                sub_payload["token"] = token
+            sub_msg = json.dumps(sub_payload)
+
             self._resubscribe_event.clear()
             try:
                 async with websockets.connect(
-                    ws_url, ping_interval=20, ping_timeout=20
+                    ws_url,
+                    additional_headers={"User-Agent": USER_AGENT},
+                    ping_interval=20,
+                    ping_timeout=20,
                 ) as ws:
                     await ws.send(sub_msg)
                     while not self._stop_event.is_set():
@@ -114,7 +99,9 @@ class AisStreamCache:
                         except asyncio.TimeoutError:
                             continue
                         self._handle_message(raw)
-            except Exception:
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = str(exc)
                 await asyncio.sleep(3)
 
     def _handle_message(self, raw: str) -> None:
@@ -122,23 +109,30 @@ class AisStreamCache:
             msg = json.loads(raw)
         except Exception:
             return
-        meta = msg.get("MetaData") or {}
-        mmsi = str(meta.get("MMSI") or "").strip()
+
+        mtype = msg.get("type", "")
+        if mtype == "error":
+            with self._lock:
+                self._last_error = str(msg.get("error") or msg)
+            return
+        if mtype != "event":
+            return
+
+        mmsi = str(msg.get("mmsi") or "").strip()
         if not mmsi:
             return
 
         now = time.time()
-        msg_type = msg.get("MessageType", "")
-        inner = (msg.get("Message") or {}).get(msg_type) or {}
-
-        lat = meta.get("latitude") or inner.get("Latitude")
-        lon = meta.get("longitude") or inner.get("Longitude")
-        ship_name = (meta.get("ShipName") or inner.get("Name") or "").strip()
+        inner = msg.get("message") or {}
+        lat = msg.get("lat") if msg.get("lat") is not None else inner.get("Latitude")
+        lon = msg.get("lon") if msg.get("lon") is not None else inner.get("Longitude")
+        ship_name = (msg.get("name") or inner.get("Name") or "").strip()
         sog = inner.get("Sog")
         cog = inner.get("Cog")
         ship_type_code = inner.get("Type")
 
         with self._lock:
+            self._last_error = None
             entry = self._vessels.get(
                 mmsi,
                 {
@@ -203,10 +197,12 @@ class AisStreamCache:
                             "dist_nm": round(dist, 2),
                         }
                     )
+            err = self._last_error
 
         results.sort(key=lambda x: x["dist_nm"])
         return {
-            "ok": True,
+            "ok": err is None or len(results) > 0,
+            "error": err if (err and not results) else None,
             "count": len(results),
             "radius_nm": radius_nm,
             "vessels": results[:150],
