@@ -18,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import ais_service
 import gtfs_service
 import push_service
 import uk_rail_service
@@ -68,10 +69,34 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
             return
         super().do_HEAD()
 
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Uk-Rail-Key")
+        self.end_headers()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/healthz":
             self.send_json(200, {"ok": True})
+            return
+        if parsed.path == "/ais":
+            qs = parse_qs(parsed.query)
+            try:
+                lat = float(qs.get("lat", ["43.1175"])[0])
+                lon = float(qs.get("lon", ["5.7985"])[0])
+                radius_nm = float(qs.get("radius_nm", ["15.0"])[0])
+                radius_nm = max(1.0, min(radius_nm, 100.0))
+            except ValueError:
+                self.send_json(400, {"ok": False, "error": "Paramètres lat/lon/radius_nm invalides", "vessels": []})
+                return
+            for env_name in ("OPENWATERS_API_KEY", "AISSTREAM_API_KEY", "AIS_WS_URL"):
+                if not os.environ.get(env_name):
+                    env_val = load_env_value(env_name)
+                    if env_val:
+                        os.environ[env_name] = env_val
+            self.send_json(200, ais_service.ais_cache.query(lat, lon, radius_nm))
             return
         if parsed.path == "/api/push/vapid-public-key":
             keys = push_service.get_vapid_keys()
@@ -257,6 +282,7 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
     def send_json(self, status_code: int, payload: dict):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
+        self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
