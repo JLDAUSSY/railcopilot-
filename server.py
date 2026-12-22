@@ -81,6 +81,11 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/healthz":
             self.send_json(200, {"ok": True})
             return
+        if parsed.path == "/ais/track":
+            qs = parse_qs(parsed.query)
+            mmsi = qs.get("mmsi", [""])[0]
+            self.send_json(200, ais_service.ais_cache.query_track(mmsi))
+            return
         if parsed.path == "/ais":
             qs = parse_qs(parsed.query)
             try:

@@ -75,6 +75,13 @@ class AisSnapshotClient:
             raw_type = props.get("type")
             ship_type = _map_ship_type(int(raw_type)) if raw_type is not None else "Navire AIS"
 
+            raw_status = props.get("nav_status")
+            nav_status = (
+                _map_nav_status(int(raw_status))
+                if raw_status is not None
+                else None
+            )
+
             results.append(
                 {
                     "mmsi": mmsi,
@@ -93,6 +100,8 @@ class AisSnapshotClient:
                     "length": props.get("length"),
                     "beam": props.get("beam"),
                     "draught": props.get("draught"),
+                    "nav_status": nav_status or "",
+                    "seen": (props.get("seen") or "").strip(),
                 }
             )
 
@@ -103,6 +112,50 @@ class AisSnapshotClient:
             "radius_nm": radius_nm,
             "vessels": results[:200],
         }
+
+    def query_track(self, mmsi: str) -> dict:
+        clean = "".join(ch for ch in str(mmsi) if ch.isdigit())
+        if not clean:
+            return {"ok": False, "error": "MMSI invalide", "points": []}
+        url = f"{OPENWATERS_VESSELS_URL}/{clean}/track"
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Accept": "application/json",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "error": f"Erreur trace AIS : {exc}", "points": []}
+
+        coords = (data.get("geometry") or {}).get("coordinates") or []
+        points = [
+            {"lat": float(c[1]), "lon": float(c[0])}
+            for c in coords
+            if isinstance(c, list) and len(c) >= 2
+        ]
+        return {"ok": True, "mmsi": clean, "count": len(points), "points": points}
+
+
+def _map_nav_status(code: int) -> str:
+    return {
+        0: "En route au moteur",
+        1: "Au mouillage",
+        2: "Non maître de sa manœuvre",
+        3: "Capacité de manœuvre restreinte",
+        4: "Contraint par son tirant d'eau",
+        5: "Amarré",
+        6: "Échoué",
+        7: "En pêche",
+        8: "En route à la voile",
+        11: "Remorquage en cours",
+        12: "Poussage / remorquage",
+        14: "AIS-SART (détresse)",
+        15: "Non défini",
+    }.get(code, f"Statut {code}")
 
 
 def _map_ship_type(code: int) -> str:
