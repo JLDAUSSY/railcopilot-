@@ -81,6 +81,12 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/healthz":
             self.send_json(200, {"ok": True})
             return
+        if parsed.path == "/ais/ntfy":
+            qs = parse_qs(parsed.query)
+            topic = qs.get("topic", [""])[0]
+            message = qs.get("message", [""])[0]
+            self.send_json(200, ais_service.send_ntfy_notification(topic, message))
+            return
         if parsed.path == "/ais/photo":
             qs = parse_qs(parsed.query)
             imo = qs.get("imo", [""])[0]

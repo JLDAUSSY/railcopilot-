@@ -194,6 +194,29 @@ class AisSnapshotClient:
         return {"ok": True, "url": None, "source": None}
 
 
+def send_ntfy_notification(topic: str, message: str) -> dict:
+    clean_topic = re.sub(r"[^a-zA-Z0-9_-]", "", (topic or "").strip())
+    msg = (message or "").strip()
+    if not clean_topic or not msg:
+        return {"ok": False, "error": "Topic ou message manquant"}
+    url = f"https://ntfy.sh/{clean_topic}"
+    try:
+        req = urllib.request.Request(
+            url,
+            data=msg.encode("utf-8"),
+            method="POST",
+            headers={
+                "User-Agent": USER_AGENT,
+                "Title": "NavCoPilot AIS",
+                "Tags": "ship,ocean",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return {"ok": 200 <= resp.status < 300, "status": resp.status}
+    except Exception as exc:
+        return {"ok": False, "error": f"Erreur ntfy : {exc}"}
+
+
 def _map_nav_status(code: int) -> str:
     return {
         0: "En route au moteur",
