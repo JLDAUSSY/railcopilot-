@@ -133,11 +133,11 @@ class AisSnapshotClient:
     def query_photo(
         self, imo: str = "", mmsi: str = "", name: str = "", ship_type: str = ""
     ) -> dict:
-        st = (ship_type or "").strip().lower()
-        if st in ("voilier", "plaisance"):
-            return {"ok": True, "url": None, "source": None}
-
         clean_imo = "".join(ch for ch in str(imo or "") if ch.isdigit())
+        st = (ship_type or "").strip().lower()
+        # Ignorer les petits voiliers/plaisance sans IMO ; autoriser grands yachts/voiliers avec IMO (ex: Venus, Belem)
+        if st in ("voilier", "plaisance") and not clean_imo:
+            return {"ok": True, "url": None, "source": None}
         clean_mmsi = "".join(ch for ch in str(mmsi or "") if ch.isdigit())
         if clean_mmsi == "227000000":
             clean_mmsi = ""
