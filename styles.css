@@ -716,6 +716,12 @@ body {
   border-color: var(--brand);
 }
 
+.watch-btn--mini {
+  padding: 0.18rem 0.42rem;
+  font-size: 0.72rem;
+  line-height: 1.1;
+}
+
 .hero-card__label {
   font-size: 0.76rem;
   font-weight: 750;

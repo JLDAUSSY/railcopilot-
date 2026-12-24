@@ -102,18 +102,43 @@ def _load_subs():
             pass
 
 
-def subscribe(subscription: dict, watch: dict, uk_key: str = "") -> bool:
+MAX_WATCHES = 3
+
+
+def _normalize_watches(watch_or_watches) -> list[dict]:
+    items = watch_or_watches if isinstance(watch_or_watches, list) else ([watch_or_watches] if isinstance(watch_or_watches, dict) else [])
+    result = []
+    seen = set()
+    for w in items:
+        if not isinstance(w, dict):
+            continue
+        key = (w.get("from_id", ""), w.get("to_id", ""), w.get("train_num", ""))
+        if not w.get("train_num") or key in seen:
+            continue
+        seen.add(key)
+        result.append(dict(w))
+        if len(result) >= MAX_WATCHES:
+            break
+    return result
+
+
+def subscribe(subscription: dict, watch_or_watches, uk_key: str = "") -> bool:
     if not HAS_WEBPUSH:
         return False
     endpoint = (subscription or {}).get("endpoint", "").strip()
     if not endpoint:
         return False
 
+    watches = _normalize_watches(watch_or_watches)
+    if not watches:
+        unsubscribe(endpoint)
+        return True
+
     ensure_watcher_started()
     with _LOCK:
         _SUBS[endpoint] = {
             "subscription": subscription,
-            "watch": watch,
+            "watches": watches,
             "uk_key": uk_key,
             "created_at": time.time(),
         }
@@ -233,76 +258,97 @@ def _check_all_subscriptions():
             to_remove.append(endpoint)
             continue
 
-        watch = entry.get("watch") or {}
-        net = watch.get("network", "FR")
-        from_id = watch.get("from_id", "")
-        to_id = watch.get("to_id", "")
-        if not from_id or not to_id:
-            continue
+        watches = entry.get("watches")
+        if not isinstance(watches, list):
+            single = entry.get("watch")
+            watches = [single] if isinstance(single, dict) and single else []
 
         uk_key = entry.get("uk_key") or os.environ.get("UK_RAIL_API_KEY", "").strip()
-        cache_key = (net, from_id, to_id, uk_key if net == "UK" else "")
-        if cache_key not in route_cache:
-            try:
-                if net == "UK":
-                    if not uk_key:
-                        continue
-                    data = uk_rail_service.get_journeys(from_id, to_id, uk_key, 0, 12)
-                else:
-                    data = gtfs_service.get_journeys(from_id, to_id, "", 12)
-                route_cache[cache_key] = data.get("journeys") or []
-            except Exception:
-                route_cache[cache_key] = []
+        updated_watches = []
+        sub_dead = False
 
-        journeys = route_cache[cache_key]
-        target_num = watch.get("train_num", "")
-        matched = None
-        for j in journeys:
-            st = _extract_train_state(j)
-            if st["train_num"] == target_num:
-                matched = st
+        for watch in watches[:MAX_WATCHES]:
+            w = dict(watch)
+            net = w.get("network", "FR")
+            from_id = w.get("from_id", "")
+            to_id = w.get("to_id", "")
+            if not from_id or not to_id:
+                updated_watches.append(w)
+                continue
+
+            cache_key = (net, from_id, to_id, uk_key if net == "UK" else "")
+            if cache_key not in route_cache:
+                try:
+                    if net == "UK":
+                        if not uk_key:
+                            updated_watches.append(w)
+                            continue
+                        data = uk_rail_service.get_journeys(from_id, to_id, uk_key, 0, 12)
+                    else:
+                        data = gtfs_service.get_journeys(from_id, to_id, "", 12)
+                    route_cache[cache_key] = data.get("journeys") or []
+                except Exception:
+                    route_cache[cache_key] = []
+
+            journeys = route_cache[cache_key]
+            target_num = w.get("train_num", "")
+            matched = None
+            for j in journeys:
+                st = _extract_train_state(j)
+                if st["train_num"] == target_num:
+                    matched = st
+                    break
+            if not matched:
+                updated_watches.append(w)
+                continue
+
+            lang = w.get("lang", "fr")
+            label = w.get("train_label") or f"{matched['mode']} {matched['train_num']}".strip()
+            prev_plat = w.get("platform", "")
+            prev_status = w.get("status", "ontime")
+            prev_delay = int(w.get("delay_minutes", 0))
+
+            alerts = []
+            if matched["platform"] and matched["platform"] != prev_plat:
+                title = "Platform assigned" if lang == "en" else "Voie attribuée"
+                word = "Platform" if lang == "en" else "Voie"
+                alerts.append((title, f"{label} → {word} {matched['platform']}"))
+
+            if matched["status"] == "cancelled" and prev_status != "cancelled":
+                title = "Train cancelled" if lang == "en" else "Train supprimé"
+                alerts.append((title, label))
+            elif matched["status"] == "delayed" and (
+                prev_status != "delayed" or matched["delay_minutes"] > prev_delay
+            ):
+                title = "Delay detected" if lang == "en" else "Retard détecté"
+                body = (
+                    f"{label} (+{matched['delay_minutes']} min)"
+                    if matched["delay_minutes"] > 0
+                    else label
+                )
+                alerts.append((title, body))
+
+            for title, body in alerts:
+                ok = _send_push(entry["subscription"], title, body)
+                if not ok:
+                    to_remove.append(endpoint)
+                    sub_dead = True
+                    break
+
+            if sub_dead:
                 break
-        if not matched:
-            continue
 
-        lang = watch.get("lang", "fr")
-        label = watch.get("train_label") or f"{matched['mode']} {matched['train_num']}".strip()
-        prev_plat = watch.get("platform", "")
-        prev_status = watch.get("status", "ontime")
-        prev_delay = int(watch.get("delay_minutes", 0))
+            w["platform"] = matched["platform"]
+            w["status"] = matched["status"]
+            w["delay_minutes"] = matched["delay_minutes"]
+            updated_watches.append(w)
 
-        alerts = []
-        if matched["platform"] and matched["platform"] != prev_plat:
-            title = "Platform assigned" if lang == "en" else "Voie attribuée"
-            word = "Platform" if lang == "en" else "Voie"
-            alerts.append((title, f"{label} → {word} {matched['platform']}"))
-
-        if matched["status"] == "cancelled" and prev_status != "cancelled":
-            title = "Train cancelled" if lang == "en" else "Train supprimé"
-            alerts.append((title, label))
-        elif matched["status"] == "delayed" and (
-            prev_status != "delayed" or matched["delay_minutes"] > prev_delay
-        ):
-            title = "Delay detected" if lang == "en" else "Retard détecté"
-            body = (
-                f"{label} (+{matched['delay_minutes']} min)"
-                if matched["delay_minutes"] > 0
-                else label
-            )
-            alerts.append((title, body))
-
-        for title, body in alerts:
-            ok = _send_push(entry["subscription"], title, body)
-            if not ok:
-                to_remove.append(endpoint)
-                break
-
-        with _LOCK:
-            if endpoint in _SUBS:
-                _SUBS[endpoint]["watch"]["platform"] = matched["platform"]
-                _SUBS[endpoint]["watch"]["status"] = matched["status"]
-                _SUBS[endpoint]["watch"]["delay_minutes"] = matched["delay_minutes"]
-                _save_subs()
+        if not sub_dead:
+            with _LOCK:
+                if endpoint in _SUBS:
+                    _SUBS[endpoint]["watches"] = updated_watches
+                    _SUBS[endpoint].pop("watch", None)
+                    _save_subs()
 
     if to_remove:
         with _LOCK:

@@ -92,6 +92,8 @@ function getNetworkStationKeys(net) {
 const initialNet = localStorage.getItem(STORAGE_KEYS.NETWORK) === "UK" ? "UK" : "FR";
 const initialKeys = getNetworkStationKeys(initialNet);
 
+const MAX_WATCHED_TRAINS = 3;
+
 const state = {
   network: initialNet,
   lang: localStorage.getItem(STORAGE_KEYS.LANG) === "en" ? "en" : "fr",
@@ -102,7 +104,7 @@ const state = {
   offsetMinutes: 0,
   customDatetime: null,
   trains: [],
-  watchedTrain: null, // { id, label, status, delayMinutes, platform }
+  watchedTrains: [], // jusqu'à 3 trains : { id, trainNumber, mode, label, status, delayMinutes, platform, fromId, toId, network }
   sourceMode: "loading", // "live" | "demo" | "cache" | "error"
   lastUpdated: null,
   deferredPrompt: null,
@@ -240,6 +242,7 @@ const I18N = {
     swapTitle: "Inverser",
     watchBtn: "🔔 Suivre",
     watchingBtn: "🔔 Suivi actif",
+    watchLimitReached: "Maximum 3 trains suivis simultanément.",
     notifPlatformTitle: "Voie attribuée",
     notifDelayTitle: "Retard détecté",
     notifCancelTitle: "Train supprimé",
@@ -308,6 +311,7 @@ const I18N = {
     swapTitle: "Swap",
     watchBtn: "🔔 Watch",
     watchingBtn: "🔔 Watching",
+    watchLimitReached: "Maximum 3 watched trains at once.",
     notifPlatformTitle: "Platform assigned",
     notifDelayTitle: "Delay detected",
     notifCancelTitle: "Train cancelled",
@@ -860,39 +864,40 @@ function triggerTrainAlert(title, body) {
 }
 
 function checkWatchedTrainChanges() {
-  if (!state.watchedTrain) return;
-  const current = state.trains.find((tr) => tr.id === state.watchedTrain.id);
-  if (!current) return;
+  if (!state.watchedTrains.length) return;
+  state.watchedTrains = state.watchedTrains.map((prev) => {
+    const current = state.trains.find((tr) => tr.id === prev.id);
+    if (!current) return prev;
 
-  const prev = state.watchedTrain;
-  const trainLabel = `${current.mode} ${current.trainNumber}`;
+    const trainLabel = `${current.mode} ${current.trainNumber}`;
 
-  if (current.platform && current.platform !== prev.platform) {
-    triggerTrainAlert(
-      t("notifPlatformTitle"),
-      `${trainLabel} → ${t("platform")} ${current.platform}`
-    );
-  }
-  if (current.status === "cancelled" && prev.status !== "cancelled") {
-    triggerTrainAlert(t("notifCancelTitle"), trainLabel);
-  } else if (
-    current.status === "delayed" &&
-    (prev.status !== "delayed" || current.delayMinutes > prev.delayMinutes)
-  ) {
-    const msg =
-      current.delayMinutes > 0
-        ? `${trainLabel} (+${current.delayMinutes} min)`
-        : trainLabel;
-    triggerTrainAlert(t("notifDelayTitle"), msg);
-  }
+    if (current.platform && current.platform !== prev.platform) {
+      triggerTrainAlert(
+        t("notifPlatformTitle"),
+        `${trainLabel} → ${t("platform")} ${current.platform}`
+      );
+    }
+    if (current.status === "cancelled" && prev.status !== "cancelled") {
+      triggerTrainAlert(t("notifCancelTitle"), trainLabel);
+    } else if (
+      current.status === "delayed" &&
+      (prev.status !== "delayed" || current.delayMinutes > prev.delayMinutes)
+    ) {
+      const msg =
+        current.delayMinutes > 0
+          ? `${trainLabel} (+${current.delayMinutes} min)`
+          : trainLabel;
+      triggerTrainAlert(t("notifDelayTitle"), msg);
+    }
 
-  state.watchedTrain = {
-    id: current.id,
-    label: trainLabel,
-    status: current.status,
-    delayMinutes: current.delayMinutes,
-    platform: current.platform
-  };
+    return {
+      ...prev,
+      label: trainLabel,
+      status: current.status,
+      delayMinutes: current.delayMinutes,
+      platform: current.platform
+    };
+  });
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -928,9 +933,13 @@ async function ensureFreshPushSubscription(publicKey) {
   return sub;
 }
 
-async function subscribeServerPush(train) {
+async function syncServerPushWatches(watches) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
   try {
+    if (!watches || watches.length === 0) {
+      await unsubscribeServerPush();
+      return;
+    }
     const res = await fetch("/api/push/vapid-public-key");
     if (!res.ok) return;
     const { available, publicKey } = await res.json();
@@ -938,7 +947,6 @@ async function subscribeServerPush(train) {
 
     const sub = await ensureFreshPushSubscription(publicKey);
 
-    const { from, to } = getRouteEndpoints();
     const { ukKey } = getSettings();
     const headers = { "Content-Type": "application/json" };
     if (ukKey) headers["X-Uk-Rail-Key"] = ukKey;
@@ -948,23 +956,68 @@ async function subscribeServerPush(train) {
       headers,
       body: JSON.stringify({
         subscription: sub.toJSON(),
-        watch: {
-          network: state.network,
-          from_id: from.id,
-          to_id: to.id,
-          train_id: train.id,
-          train_num: train.trainNumber,
-          train_label: `${train.mode} ${train.trainNumber}`.trim(),
-          status: train.status,
-          delay_minutes: train.delayMinutes,
-          platform: train.platform,
+        watches: watches.slice(0, MAX_WATCHED_TRAINS).map((w) => ({
+          network: w.network,
+          from_id: w.fromId,
+          to_id: w.toId,
+          train_id: w.id,
+          train_num: w.trainNumber,
+          train_label: w.label,
+          status: w.status,
+          delay_minutes: w.delayMinutes,
+          platform: w.platform,
           lang: state.lang
-        }
+        }))
       })
     });
   } catch {
     // Fallback sur le suivi in-page si Push indisponible
   }
+}
+
+function isTrainWatched(trainId) {
+  return state.watchedTrains.some((w) => w.id === trainId);
+}
+
+async function toggleWatchTrain(train) {
+  const existingIdx = state.watchedTrains.findIndex((w) => w.id === train.id);
+  if (existingIdx >= 0) {
+    state.watchedTrains.splice(existingIdx, 1);
+    syncServerPushWatches(state.watchedTrains);
+    renderHero(state.trains);
+    renderList(state.trains);
+    return;
+  }
+
+  if (state.watchedTrains.length >= MAX_WATCHED_TRAINS) {
+    els.statusLine.textContent = t("watchLimitReached");
+    return;
+  }
+
+  if ("Notification" in window && Notification.permission === "default") {
+    try {
+      await Notification.requestPermission();
+    } catch {
+      // Ignore
+    }
+  }
+
+  const { from, to } = getRouteEndpoints();
+  state.watchedTrains.push({
+    id: train.id,
+    trainNumber: train.trainNumber,
+    mode: train.mode,
+    label: `${train.mode} ${train.trainNumber}`.trim(),
+    status: train.status,
+    delayMinutes: train.delayMinutes,
+    platform: train.platform,
+    fromId: from.id,
+    toId: to.id,
+    network: state.network
+  });
+  syncServerPushWatches(state.watchedTrains);
+  renderHero(state.trains);
+  renderList(state.trains);
 }
 
 async function unsubscribeServerPush() {
@@ -990,33 +1043,12 @@ function renderHero(trains) {
 
   const card = el("article", "hero-card");
 
-  const isWatching = state.watchedTrain?.id === nextTrain.id;
+  const isWatching = isTrainWatched(nextTrain.id);
   const watchBtn = el("button", "watch-btn", isWatching ? t("watchingBtn") : t("watchBtn"));
   watchBtn.type = "button";
   watchBtn.setAttribute("aria-pressed", String(isWatching));
-  watchBtn.addEventListener("click", async () => {
-    if (isWatching) {
-      state.watchedTrain = null;
-      unsubscribeServerPush();
-      renderHero(state.trains);
-      return;
-    }
-    if ("Notification" in window && Notification.permission === "default") {
-      try {
-        await Notification.requestPermission();
-      } catch {
-        // Ignore
-      }
-    }
-    state.watchedTrain = {
-      id: nextTrain.id,
-      label: `${nextTrain.mode} ${nextTrain.trainNumber}`,
-      status: nextTrain.status,
-      delayMinutes: nextTrain.delayMinutes,
-      platform: nextTrain.platform
-    };
-    subscribeServerPush(nextTrain);
-    renderHero(state.trains);
+  watchBtn.addEventListener("click", () => {
+    toggleWatchTrain(nextTrain);
   });
 
   const top = el("div", "hero-card__top");
@@ -1108,8 +1140,9 @@ function renderList(trains) {
     if (train.status === "cancelled") card.classList.add("train-card--cancelled");
     card.dataset.expanded = String(isExpanded);
 
-    const summary = el("button", "train-card__summary");
-    summary.type = "button";
+    const summary = el("div", "train-card__summary");
+    summary.setAttribute("role", "button");
+    summary.tabIndex = 0;
     summary.setAttribute("aria-expanded", String(isExpanded));
 
     const left = el("div", "train-card__left");
@@ -1132,17 +1165,35 @@ function renderList(trains) {
     }
     left.append(times, sub);
 
+    const isListWatching = isTrainWatched(train.id);
+    const miniWatchBtn = el("button", "watch-btn watch-btn--mini", "🔔");
+    miniWatchBtn.type = "button";
+    miniWatchBtn.setAttribute("aria-pressed", String(isListWatching));
+    miniWatchBtn.title = isListWatching ? t("watchingBtn") : t("watchBtn");
+    miniWatchBtn.setAttribute("aria-label", isListWatching ? t("watchingBtn") : t("watchBtn"));
+    miniWatchBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      toggleWatchTrain(train);
+    });
+
     const right = el("div", "train-card__right");
-    right.append(createStatusBadge(train), el("span", "train-card__chevron", "▼"));
+    right.append(miniWatchBtn, createStatusBadge(train), el("span", "train-card__chevron", "▼"));
 
     summary.append(left, right);
-    summary.addEventListener("click", () => {
+    const toggleExpand = () => {
       if (state.expandedIds.has(train.id)) {
         state.expandedIds.delete(train.id);
       } else {
         state.expandedIds.add(train.id);
       }
       renderList(state.trains);
+    };
+    summary.addEventListener("click", toggleExpand);
+    summary.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        toggleExpand();
+      }
     });
 
     card.append(summary);
@@ -1673,8 +1724,8 @@ function initEvents() {
       return;
     }
     refreshTick += 1;
-    // Rafraîchit toutes les 30s si un train est suivi, sinon toutes les 60s
-    if (state.watchedTrain || refreshTick % 2 === 0) {
+    // Rafraîchit toutes les 30s si au moins un train est suivi, sinon toutes les 60s
+    if (state.watchedTrains.length > 0 || refreshTick % 2 === 0) {
       fetchTrains();
     }
   }, 30000);

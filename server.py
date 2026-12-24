@@ -165,7 +165,8 @@ class PwaProxyHandler(SimpleHTTPRequestHandler):
 
         if parsed.path == "/api/push/subscribe":
             uk_key = self.headers.get("X-Uk-Rail-Key", "").strip()
-            ok = push_service.subscribe(data.get("subscription"), data.get("watch") or {}, uk_key)
+            payload = data.get("watches") if "watches" in data else (data.get("watch") or {})
+            ok = push_service.subscribe(data.get("subscription"), payload, uk_key)
             self.send_json(200, {"ok": ok})
             return
 
